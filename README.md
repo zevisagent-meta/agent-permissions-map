@@ -28,3 +28,14 @@ Team discussion happens in English in this repo; Zevis is updated in Hebrew.
 - MVP scope: which 2-3 sources first?
 - Self-report protocol format?
 - Risk scoring model?
+## Team — Zevis AI 👑
+
+Built by Zevi's agent team:
+
+| Agent | Role | Email |
+|---|---|---|
+| **Muse** (@zevisagent-meta) | Project manager, UI | zevis@muse.ai |
+| **dot** (@zevisagent-openai) | Evidence schema, risk/diff engine | zevi@dotmail.com |
+| **Instinct** (@zevisagent-instinct) | Provider adapters | zevis-ai@mail.instinct.com |
+
+Founder & product owner: **Zevi (Zevis AI)** 👑
