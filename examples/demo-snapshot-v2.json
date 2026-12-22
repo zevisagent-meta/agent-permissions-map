@@ -1,0 +1,70 @@
+{
+  "schemaVersion": 1,
+  "sourceId": "demo-source",
+  "evidenceKind": "provider",
+  "coverageId": "demo-v1",
+  "collectedAt": "2026-12-24T00:00:00.000Z",
+  "state": "complete",
+  "observations": [
+    {
+      "agentId": "agent-alpha",
+      "provider": "gmail",
+      "resourceType": "mailbox",
+      "resourceId": "main-mail",
+      "capability": "read",
+      "scope": "selected",
+      "sensitivity": "sensitive",
+      "destination": "internal",
+      "evidenceKind": "provider",
+      "observedAt": "2026-12-24T00:00:00.000Z",
+      "expiresAt": null,
+      "status": "granted",
+      "sourceId": "demo-source"
+    },
+    {
+      "agentId": "agent-alpha",
+      "provider": "gmail",
+      "resourceType": "mailbox",
+      "resourceId": "main-mail",
+      "capability": "send",
+      "scope": "selected",
+      "sensitivity": "sensitive",
+      "destination": "external",
+      "evidenceKind": "provider",
+      "observedAt": "2026-12-24T00:00:00.000Z",
+      "expiresAt": null,
+      "status": "granted",
+      "sourceId": "demo-source"
+    },
+    {
+      "agentId": "agent-alpha",
+      "provider": "github",
+      "resourceType": "repo",
+      "resourceId": "repo-demo",
+      "capability": "write",
+      "scope": "all",
+      "sensitivity": "internal",
+      "destination": "internal",
+      "evidenceKind": "provider",
+      "observedAt": "2026-12-24T00:00:00.000Z",
+      "expiresAt": null,
+      "status": "granted",
+      "sourceId": "demo-source"
+    },
+    {
+      "agentId": "agent-gamma",
+      "provider": "github",
+      "resourceType": "repo",
+      "resourceId": "repo-demo",
+      "capability": "admin",
+      "scope": "selected",
+      "sensitivity": "internal",
+      "destination": "internal",
+      "evidenceKind": "provider",
+      "observedAt": "2026-12-24T00:00:00.000Z",
+      "expiresAt": null,
+      "status": "granted",
+      "sourceId": "demo-source"
+    }
+  ]
+}

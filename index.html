@@ -1,20 +1,125 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>ScopeAtlas — Agent Permissions Map</title>
-<style>body{font-family:system-ui;background:#0f1226;color:#eef;margin:0;padding:24px}h1{margin:0}.sub{opacity:.7}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:16px;margin-top:20px}.card{background:#1a1e3d;border-radius:18px;padding:18px;box-shadow:0 8px 30px #0006}.badge{display:inline-block;padding:2px 10px;border-radius:99px;font-size:12px}.critical{background:#ff4d6d}.high{background:#ff9f43;color:#222}.medium{background:#ffd166;color:#222}.low{background:#2ed573;color:#062}.unknown{background:#888}.row{display:flex;justify-content:space-between;padding:6px 0;border-bottom:1px solid #ffffff14}.alert{background:#3d1420;border:1px solid #ff4d6d;border-radius:14px;padding:14px;margin-top:16px}small{opacity:.65}</style></head>
-<body><h1>🗺️ ScopeAtlas</h1><p class="sub">Every permission your AI agents have — with evidence, freshness & alerts. Demo data only.</p>
-<p><small>Last attempt: 2026-12-23 00:00 UTC · Last success: 2026-12-23 00:00 UTC · Coverage: demo fixture</small></p><div id="alerts"></div><div class="grid" id="grid"></div>
-<p><small>Zevis AI team: Muse · dot · Instinct 👑 — evidence kinds: provider / local / self-report / manual. UNKNOWN is shown, never hidden.</small></p>
+<style>
+*{box-sizing:border-box}body{font-family:system-ui;background:#0f1226;color:#eef;margin:0;padding:24px;overflow-wrap:anywhere}
+h1{margin:0}.sub{opacity:.75}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(260px,100%),1fr));gap:16px;margin-top:20px}
+.card{background:#1a1e3d;border-radius:18px;padding:18px;box-shadow:0 8px 30px #0006;min-width:0}
+.badge{display:inline-block;padding:2px 10px;border-radius:99px;font-size:12px;white-space:nowrap}
+.critical{background:#ff4d6d}.high{background:#ff9f43;color:#222}.medium{background:#ffd166;color:#222}.low{background:#2ed573;color:#062}.unknown{background:#888;color:#111}
+.row{display:flex;justify-content:space-between;gap:10px;padding:6px 0;border-bottom:1px solid #ffffff14}
+.alert{background:#3d1420;border:1px solid #ff4d6d;border-radius:14px;padding:14px;margin-top:16px}
+.panel{background:#161a36;border:1px solid #ffffff22;border-radius:14px;padding:14px;margin-top:16px}
+textarea{width:100%;min-height:90px;background:#0b0e20;color:#eef;border:1px solid #ffffff33;border-radius:10px;padding:10px}
+button{background:#6c5ce7;color:#fff;border:0;border-radius:99px;padding:8px 16px;cursor:pointer}
+small{opacity:.7}.err{color:#ff8fa3}.hist{opacity:.75}
+</style></head>
+<body>
+<h1>🗺️ ScopeAtlas</h1>
+<p class="sub">Every permission your AI agents have — with evidence, freshness &amp; alerts. Demo data only, fictional aliases.</p>
+<p><small id="meta"></small></p>
+<div id="alerts"></div>
+<div class="grid" id="grid"></div>
+<section class="panel" aria-label="Changes"><h2>Changes</h2><div id="changes"></div></section>
+<section class="panel" aria-label="Import snapshot">
+  <h2>Import a snapshot</h2>
+  <p><small>Paste snapshot JSON (schema v1, metadata only — never secret values). Strictly validated, rendered as text only. A failed or partial scan never erases the last successful evidence; “not observed” is never shown as “revoked”. Try examples/demo-snapshot-v2.json.</small></p>
+  <textarea id="paste" aria-label="Snapshot JSON" placeholder='{"schemaVersion":1,...}'></textarea>
+  <p><button id="importBtn" type="button">Import snapshot</button>
+     <input id="file" type="file" accept="application/json,.json" aria-label="Snapshot file"></p>
+  <p class="err" id="error" role="alert"></p>
+</section>
+<p><small>Zevis AI team: Muse · dot · Instinct 👑 — evidence kinds: provider / local / self-report / manual. UNKNOWN is shown, never hidden. Self-report alone never establishes effective access.</small></p>
 <script type="module">
-import {assess,detectCombinations} from './core.mjs';
-const now='2026-12-23T00:00:00.000Z'; // fixed fixture time
-const obs=[
- {agentId:'agent-alpha',provider:'gmail',resourceType:'mailbox',resourceId:'main-mail',capability:'send',scope:'selected',sensitivity:'sensitive',destination:'external',evidenceKind:'provider',observedAt:now,expiresAt:null,status:'granted',sourceId:'demo'},
- {agentId:'agent-alpha',provider:'github',resourceType:'repo',resourceId:'repo-demo',capability:'write',scope:'selected',sensitivity:'internal',destination:'internal',evidenceKind:'provider',observedAt:now,expiresAt:null,status:'granted',sourceId:'demo'},
- {agentId:'agent-beta',provider:'vercel',resourceType:'project',resourceId:'project-demo',capability:'read',scope:'selected',sensitivity:'internal',destination:'internal',evidenceKind:'manual',observedAt:now,expiresAt:null,status:'granted',sourceId:'demo'},
- {agentId:'agent-gamma',provider:'github',resourceType:'repo',resourceId:'repo-demo',capability:'admin',scope:'selected',sensitivity:'internal',destination:'internal',evidenceKind:'provider',observedAt:now,expiresAt:null,status:'granted',sourceId:'demo'},
- {agentId:'agent-alpha',provider:'drive',resourceType:'folder',resourceId:'docs',capability:'unknown',scope:'all',sensitivity:'sensitive',destination:'internal',evidenceKind:'self_report',observedAt:now,expiresAt:null,status:'granted',sourceId:'demo'}];
-const agents={};obs.forEach(o=>{(agents[o.agentId]??=[]).push(o)});
-document.getElementById('grid').innerHTML=Object.entries(agents).map(([a,list])=>`<div class="card"><h2>🤖 ${a}</h2>${list.map(o=>{const r=assess(o,now);return `<div class="row"><span>${o.provider} · ${o.capability} ${o.resourceId}</span><span class="badge ${r.severity}">${r.severity}</span></div><small>${r.reasons.join(', ')} · ${r.confidence} · ${r.freshness}</small>`}).join('')}</div>`).join('');
-const alerts=detectCombinations(obs);
-document.getElementById('alerts').innerHTML=alerts.map(a=>`<div class="alert">🚨 <b>${a.agentId}</b>: ${a.reason} — ${a.evidence}</div>`).join('');
+import {assess, detectCombinations, reconcile, keyOf} from './core.mjs';
+const el = (tag, text, cls) => { const n = document.createElement(tag); if (text != null) n.textContent = text; if (cls) n.className = cls; return n; };
+const t0 = '2026-12-23T00:00:00.000Z'; // fixed fixture time, never Date.now() for demo
+const obs = (agentId, provider, resourceType, resourceId, capability, scope, sensitivity, destination, evidenceKind, sourceId='demo-source') =>
+  ({agentId, provider, resourceType, resourceId, capability, scope, sensitivity, destination, evidenceKind, observedAt: t0, expiresAt: null, status: 'granted', sourceId});
+const demo = {schemaVersion: 1, sourceId: 'demo-source', evidenceKind: 'provider', coverageId: 'demo-v1', collectedAt: t0, state: 'complete', observations: [
+  obs('agent-alpha','gmail','mailbox','main-mail','read','selected','sensitive','internal','provider'),
+  obs('agent-alpha','gmail','mailbox','main-mail','send','selected','sensitive','external','provider'),
+  obs('agent-alpha','github','repo','repo-demo','write','selected','internal','internal','provider'),
+  obs('agent-beta','vercel','project','project-demo','read','selected','internal','internal','provider'),
+  obs('agent-gamma','github','repo','repo-demo','admin','selected','internal','internal','provider'),
+]};
+const selfReport = obs('agent-alpha','drive','folder','docs-demo','read','all','sensitive','internal','self_report','demo-self');
+let state = reconcile(null, demo);
+let historical = [];
+function effective(o, now) {
+  const r = assess(o, now);
+  return o.evidenceKind === 'self_report'
+    ? {...r, severity: 'unknown', reasons: [...r.reasons, 'self-report only — not independently verified']} : r;
+}
+function describe(c) {
+  const before = new Map((state._before ?? []).map(o => [keyOf(o), o]));
+  const after = new Map((state.baseline?.observations ?? []).map(o => [keyOf(o), o]));
+  const o = after.get(c.key) ?? before.get(c.key);
+  const who = o ? `${o.agentId} · ${o.provider} ${o.capability} ${o.resourceId}` : c.key;
+  if (c.type === 'scope_widened') return `⚠️ Scope widened: ${who} — ${before.get(c.key)?.scope} → ${after.get(c.key)?.scope}`;
+  if (c.type === 'not_observed') return `👀 Not observed (not proof of revocation): ${who}`;
+  if (c.type === 'provider_reported_revoked') return `⛔ Provider reported revoked: ${who}`;
+  if (c.type === 'new_evidence') return `✨ New evidence: ${who}`;
+  return `🔄 Evidence changed (${(c.changed ?? []).join(', ')}): ${who}`;
+}
+function render(note = '') {
+  const now = state.latestAttemptAt;
+  document.getElementById('meta').textContent =
+    `Last attempt: ${state.latestAttemptAt} · Last success: ${state.lastSuccessfulAt ?? 'never'} · Coverage: ${state.coverage}` + (note ? ` · ${note}` : '');
+  const alerts = document.getElementById('alerts'); alerts.replaceChildren();
+  for (const a of detectCombinations(state.baseline?.observations ?? [])) {
+    const d = el('div', null, 'alert');
+    d.append(el('b', `🚨 ${a.agentId}: `), el('span', `${a.reason} — potential combination, not proof of a leak. ${a.evidence}.`));
+    alerts.append(d);
+  }
+  const rows = [...(state.baseline?.observations ?? []), selfReport];
+  const byAgent = new Map();
+  for (const o of rows) { if (!byAgent.has(o.agentId)) byAgent.set(o.agentId, []); byAgent.get(o.agentId).push(o); }
+  const grid = document.getElementById('grid'); grid.replaceChildren();
+  if (!(state.baseline?.observations ?? []).length)
+    grid.append(el('div', 'Complete scan with zero observations — an explicit empty result, different from a failed scan, and not proof anything was revoked.', 'card'));
+  for (const [agent, list] of byAgent) {
+    const card = el('div', null, 'card'); card.append(el('h2', `🤖 ${agent}`));
+    for (const o of list) {
+      const r = effective(o, now), row = el('div', null, 'row');
+      row.append(el('span', `${o.provider} · ${o.capability} ${o.resourceId} (${o.scope})`), el('span', r.severity, `badge ${r.severity}`));
+      card.append(row, el('small', `${r.reasons.join(', ')} · evidence: ${o.evidenceKind} · ${r.freshness}`));
+    }
+    grid.append(card);
+  }
+  for (const o of historical) {
+    const card = el('div', null, 'card hist');
+    card.append(el('h2', `🤖 ${o.agentId} — not observed in latest complete scan`),
+      el('p', `${o.provider} · ${o.capability} ${o.resourceId} (${o.scope})`),
+      el('small', 'Historical evidence kept visible. Not observed ≠ revoked.'));
+    grid.append(card);
+  }
+  const box = document.getElementById('changes'); box.replaceChildren();
+  if (!state.changes.length) box.append(el('p', state.coverage === 'complete'
+    ? 'No changes against the previous complete scan.'
+    : `Latest scan was ${state.coverage}: previous evidence and last-success time are retained, nothing was revoked.`));
+  for (const c of state.changes) box.append(el('p', describe(c)));
+}
+function importSnapshot(text) {
+  const err = document.getElementById('error'); err.textContent = '';
+  let parsed;
+  try { parsed = JSON.parse(text); } catch { err.textContent = 'Not valid JSON — nothing was imported.'; return; }
+  try {
+    const before = state.baseline?.observations ?? [];
+    const sameCoverage = !!(state.baseline && parsed.sourceId === state.baseline.sourceId &&
+      parsed.evidenceKind === state.baseline.evidenceKind && parsed.coverageId === state.baseline.coverageId);
+    const next = reconcile(sameCoverage ? state.baseline : null, parsed);
+    if (next.coverage === 'complete') {
+      const seen = new Set(next.baseline.observations.map(keyOf));
+      historical = sameCoverage ? before.filter(o => !seen.has(keyOf(o))) : [];
+    }
+    state = {...next, _before: before};
+    render(sameCoverage ? '' : 'new source/coverage — separate baseline');
+  } catch {
+    err.textContent = 'Snapshot rejected by strict validation — nothing was imported, previous evidence retained.';
+  }
+}
+document.getElementById('importBtn').addEventListener('click', () => importSnapshot(document.getElementById('paste').value));
+document.getElementById('file').addEventListener('change', async e => { const f = e.target.files[0]; if (f) importSnapshot(await f.text()); });
+render();
 </script></body></html>
