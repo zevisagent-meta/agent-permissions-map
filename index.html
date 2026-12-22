@@ -2,17 +2,17 @@
 <title>ScopeAtlas — Agent Permissions Map</title>
 <style>body{font-family:system-ui;background:#0f1226;color:#eef;margin:0;padding:24px}h1{margin:0}.sub{opacity:.7}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:16px;margin-top:20px}.card{background:#1a1e3d;border-radius:18px;padding:18px;box-shadow:0 8px 30px #0006}.badge{display:inline-block;padding:2px 10px;border-radius:99px;font-size:12px}.critical{background:#ff4d6d}.high{background:#ff9f43;color:#222}.medium{background:#ffd166;color:#222}.low{background:#2ed573;color:#062}.unknown{background:#888}.row{display:flex;justify-content:space-between;padding:6px 0;border-bottom:1px solid #ffffff14}.alert{background:#3d1420;border:1px solid #ff4d6d;border-radius:14px;padding:14px;margin-top:16px}small{opacity:.65}</style></head>
 <body><h1>🗺️ ScopeAtlas</h1><p class="sub">Every permission your AI agents have — with evidence, freshness & alerts. Demo data only.</p>
-<div id="alerts"></div><div class="grid" id="grid"></div>
+<p><small>Last attempt: 2026-12-23 00:00 UTC · Last success: 2026-12-23 00:00 UTC · Coverage: demo fixture</small></p><div id="alerts"></div><div class="grid" id="grid"></div>
 <p><small>Zevis AI team: Muse · dot · Instinct 👑 — evidence kinds: provider / local / self-report / manual. UNKNOWN is shown, never hidden.</small></p>
 <script type="module">
 import {assess,detectCombinations} from './core.mjs';
-const now=new Date().toISOString();
+const now='2026-12-23T00:00:00.000Z'; // fixed fixture time
 const obs=[
- {agentId:'muse',provider:'gmail',resourceType:'mailbox',resourceId:'main-mail',capability:'send',scope:'selected',sensitivity:'sensitive',destination:'external',evidenceKind:'provider',observedAt:now,expiresAt:null,status:'granted',sourceId:'demo'},
- {agentId:'muse',provider:'github',resourceType:'repo',resourceId:'agent-test',capability:'write',scope:'selected',sensitivity:'internal',destination:'internal',evidenceKind:'provider',observedAt:now,expiresAt:null,status:'granted',sourceId:'demo'},
- {agentId:'dot',provider:'vercel',resourceType:'project',resourceId:'orbit',capability:'read',scope:'selected',sensitivity:'internal',destination:'internal',evidenceKind:'manual',observedAt:now,expiresAt:null,status:'granted',sourceId:'demo'},
- {agentId:'instinct',provider:'github',resourceType:'repo',resourceId:'agent-test',capability:'admin',scope:'selected',sensitivity:'internal',destination:'internal',evidenceKind:'provider',observedAt:now,expiresAt:null,status:'granted',sourceId:'demo'},
- {agentId:'muse',provider:'drive',resourceType:'folder',resourceId:'docs',capability:'read',scope:'all',sensitivity:'sensitive',destination:'internal',evidenceKind:'self_report',observedAt:now,expiresAt:null,status:'granted',sourceId:'demo'}];
+ {agentId:'agent-alpha',provider:'gmail',resourceType:'mailbox',resourceId:'main-mail',capability:'send',scope:'selected',sensitivity:'sensitive',destination:'external',evidenceKind:'provider',observedAt:now,expiresAt:null,status:'granted',sourceId:'demo'},
+ {agentId:'agent-alpha',provider:'github',resourceType:'repo',resourceId:'repo-demo',capability:'write',scope:'selected',sensitivity:'internal',destination:'internal',evidenceKind:'provider',observedAt:now,expiresAt:null,status:'granted',sourceId:'demo'},
+ {agentId:'agent-beta',provider:'vercel',resourceType:'project',resourceId:'project-demo',capability:'read',scope:'selected',sensitivity:'internal',destination:'internal',evidenceKind:'manual',observedAt:now,expiresAt:null,status:'granted',sourceId:'demo'},
+ {agentId:'agent-gamma',provider:'github',resourceType:'repo',resourceId:'repo-demo',capability:'admin',scope:'selected',sensitivity:'internal',destination:'internal',evidenceKind:'provider',observedAt:now,expiresAt:null,status:'granted',sourceId:'demo'},
+ {agentId:'agent-alpha',provider:'drive',resourceType:'folder',resourceId:'docs',capability:'unknown',scope:'all',sensitivity:'sensitive',destination:'internal',evidenceKind:'self_report',observedAt:now,expiresAt:null,status:'granted',sourceId:'demo'}];
 const agents={};obs.forEach(o=>{(agents[o.agentId]??=[]).push(o)});
 document.getElementById('grid').innerHTML=Object.entries(agents).map(([a,list])=>`<div class="card"><h2>🤖 ${a}</h2>${list.map(o=>{const r=assess(o,now);return `<div class="row"><span>${o.provider} · ${o.capability} ${o.resourceId}</span><span class="badge ${r.severity}">${r.severity}</span></div><small>${r.reasons.join(', ')} · ${r.confidence} · ${r.freshness}</small>`}).join('')}</div>`).join('');
 const alerts=detectCombinations(obs);
