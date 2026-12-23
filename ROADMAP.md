@@ -1,4 +1,4 @@
-# Roadmap — ScopeAtlas (working name)
+# Roadmap — Agent Permissions Map (working name)
 
 ```mermaid
 flowchart LR
