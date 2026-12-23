@@ -1,0 +1,38 @@
+// Dependency-free DOM-contract smoke checks against the exact index.html script.
+// These check rendering/interaction logic only, not actual browser layout/events.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import vm from 'node:vm';
+import * as core from './core.mjs';
+const src=readFileSync(new URL('./index.html',import.meta.url),'utf8');
+const script=src.match(/<script type="module">([\s\S]*?)<\/script>/)[1].replace(/^\s*import\s+[^;]+;/,'');
+class Node {
+  constructor(tag){this.tag=tag;this.children=[];this._text='';this.listeners={};this.value='';this.className='';}
+  set textContent(v){this._text=String(v??'');this.children=[];}
+  get textContent(){return this._text+this.children.map(c=>c.textContent).join('\n');}
+  append(...nodes){this.children.push(...nodes);}
+  replaceChildren(...nodes){this.children=nodes;this._text='';}
+  addEventListener(name,fn){this.listeners[name]=fn;}
+  click(){this.listeners.click?.();}
+  set innerHTML(_v){throw Error('unsafe innerHTML used');}
+}
+function app(){
+ const nodes=new Map(['meta','alerts','grid','changes','paste','importBtn','file','error'].map(id=>[id,new Node(id)]));
+ const document={createElement:tag=>new Node(tag),getElementById:id=>{if(!nodes.has(id))throw Error('Unexpected DOM id '+id);return nodes.get(id)}};
+ vm.runInNewContext(script,{...core,document},{timeout:1000});
+ return {text:id=>nodes.get(id).textContent,card:agent=>nodes.get('grid').children.find(n=>n.children[0]?.textContent==='🤖 '+agent)?.textContent||'',import(value){nodes.get('paste').value=typeof value==='string'?value:JSON.stringify(value);nodes.get('importBtn').click();}};
+}
+const t0='2026-12-23T00:00:00.000Z',t1='2026-12-24T12:00:00.000Z',t2='2026-12-25T12:00:00.000Z';
+const row=(overrides={})=>({agentId:'agent-alpha',provider:'gmail',resourceType:'mailbox',resourceId:'main-mail',capability:'read',scope:'selected',sensitivity:'sensitive',destination:'internal',evidenceKind:'provider',observedAt:t1,expiresAt:null,status:'granted',sourceId:'demo-source',...overrides});
+const snap=(observations=[],overrides={})=>({schemaVersion:1,sourceId:'demo-source',evidenceKind:'provider',coverageId:'demo-v1',collectedAt:t1,state:'complete',observations,...overrides});
+test('A: fictional cards, evidence and correct initial times',()=>{const a=app();for(const x of ['agent-alpha','agent-beta','agent-gamma','evidence: provider'])assert.ok(a.text('grid').includes(x),x);assert.match(a.text('meta'),/Last success: 2026-12-23T00:00:00.000Z/);});
+test('B: potential combination, not leak diagnosis',()=>{const a=app();assert.match(a.text('alerts'),/Sensitive read \+ external send/);assert.match(a.text('alerts'),/not proof of a leak/);});
+test('C: UNKNOWN self report',()=>{const a=app();assert.match(a.text('grid'),/unknown.*self-report/s);});
+test('D: failed/partial retain evidence and timestamp',()=>{const a=app();a.import(snap([],{state:'error'}));assert.ok(a.text('meta').includes('Last success: '+t0));assert.match(a.text('meta'),/Coverage: error/);assert.match(a.text('grid'),/agent-beta/);a.import(snap([row({resourceId:'partial-only',observedAt:t2})],{state:'partial',collectedAt:t2}));assert.match(a.text('meta'),/Coverage: partial/);assert.match(a.text('grid'),/agent-beta/);assert.doesNotMatch(a.text('grid'),/partial-only/);});
+test('E: complete empty and not observed history',()=>{const a=app();a.import(snap([]));assert.match(a.text('grid'),/Complete scan with zero observations/);assert.match(a.text('grid'),/not observed in latest complete scan/);assert.match(a.text('changes'),/not proof of revocation/);});
+test('F: scope expansion selected→all',()=>{const a=app();a.import(snap([row({scope:'all'})]));assert.match(a.text('changes'),/Scope widened.*selected → all/);});
+test('G: invalid/hostile inputs rejected without clearing prior state',()=>{const a=app();for(const s of ['{invalid',snap([row({agentId:'<script>throw 1</script>'})]),snap([row({secret:'fictional'})])]){a.import(s);assert.ok(a.text('error'));assert.match(a.text('grid'),/agent-beta/);}});
+test('I: failed first source is not displayed as successful empty',()=>{const a=app();a.import(snap([],{sourceId:'new-source',state:'error'}));assert.match(a.text('meta'),/Last success: never/);assert.match(a.text('meta'),/Coverage: error/);assert.doesNotMatch(a.text('grid'),/Complete scan with zero observations/);});
+test('J: history survives two complete scans',()=>{const a=app();a.import(snap([row()]));assert.match(a.text('grid'),/agent-beta — not observed/);a.import(snap([row({observedAt:t2})],{collectedAt:t2}));assert.match(a.text('grid'),/agent-beta — not observed/);});
+test('K: pasted record cannot prove its own provider verification',()=>{const a=app();a.import(snap([row({agentId:'demo-imported',resourceId:'alias-imported'})]));assert.match(a.card('demo-imported'),/demo-imported/);assert.match(a.card('demo-imported'),/unverified import|claimed provider|not independently verified|manual import/i);});

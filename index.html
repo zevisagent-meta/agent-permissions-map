@@ -45,9 +45,11 @@ const demo = {schemaVersion: 1, sourceId: 'demo-source', evidenceKind: 'provider
 ]};
 const selfReport = obs('agent-alpha','drive','folder','docs-demo','read','all','sensitive','internal','self_report','demo-self');
 let state = reconcile(null, demo);
-let historical = [];
-function effective(o, now) {
+let historical = []; // {o, sourceId, coverageId} retained per source/coverage
+let baselineUnverified = false; // provenance from ingestion path, never from JSON claims
+function effective(o, now, unverified = false) {
   const r = assess(o, now);
+  if (unverified) return {...r, severity: 'unknown', reasons: [`claimed capability: ${o.capability}`, `claimed status: ${o.status}`, 'effective capability/status: UNKNOWN', 'unverified import — claimed ' + o.evidenceKind + ', not independently verified']};
   return o.evidenceKind === 'self_report'
     ? {...r, severity: 'unknown', reasons: [...r.reasons, 'self-report only — not independently verified']} : r;
 }
@@ -58,7 +60,7 @@ function describe(c) {
   const who = o ? `${o.agentId} · ${o.provider} ${o.capability} ${o.resourceId}` : c.key;
   if (c.type === 'scope_widened') return `⚠️ Scope widened: ${who} — ${before.get(c.key)?.scope} → ${after.get(c.key)?.scope}`;
   if (c.type === 'not_observed') return `👀 Not observed (not proof of revocation): ${who}`;
-  if (c.type === 'provider_reported_revoked') return `⛔ Provider reported revoked: ${who}`;
+  if (c.type === 'provider_reported_revoked') return baselineUnverified ? `⛔ Claimed revocation (unverified import, not provider-verified): ${who}` : `⛔ Provider reported revoked: ${who}`;
   if (c.type === 'new_evidence') return `✨ New evidence: ${who}`;
   return `🔄 Evidence changed (${(c.changed ?? []).join(', ')}): ${who}`;
 }
@@ -67,27 +69,33 @@ function render(note = '') {
   document.getElementById('meta').textContent =
     `Last attempt: ${state.latestAttemptAt} · Last success: ${state.lastSuccessfulAt ?? 'never'} · Coverage: ${state.coverage}` + (note ? ` · ${note}` : '');
   const alerts = document.getElementById('alerts'); alerts.replaceChildren();
-  for (const a of detectCombinations(state.baseline?.observations ?? [])) {
+  for (const a of detectCombinations(baselineUnverified ? [] : (state.baseline?.observations ?? []))) {
     const d = el('div', null, 'alert');
     d.append(el('b', `🚨 ${a.agentId}: `), el('span', `${a.reason} — potential combination, not proof of a leak. ${a.evidence}.`));
     alerts.append(d);
   }
-  const rows = [...(state.baseline?.observations ?? []), selfReport];
+  const rows = [...(state.baseline?.observations ?? []).map(o => ({o, unverified: baselineUnverified})), {o: selfReport, unverified: false}];
   const byAgent = new Map();
-  for (const o of rows) { if (!byAgent.has(o.agentId)) byAgent.set(o.agentId, []); byAgent.get(o.agentId).push(o); }
+  for (const r of rows) { if (!byAgent.has(r.o.agentId)) byAgent.set(r.o.agentId, []); byAgent.get(r.o.agentId).push(r); }
   const grid = document.getElementById('grid'); grid.replaceChildren();
-  if (!(state.baseline?.observations ?? []).length)
+  if (!state.baseline || !state.lastSuccessfulAt)
+    grid.append(el('div', 'No successful check yet for this source — no successful scan has completed, so there is no evidence to show. This is not an empty result and not proof anything was revoked.', 'card'));
+  else if (!(state.baseline?.observations ?? []).length)
     grid.append(el('div', 'Complete scan with zero observations — an explicit empty result, different from a failed scan, and not proof anything was revoked.', 'card'));
   for (const [agent, list] of byAgent) {
     const card = el('div', null, 'card'); card.append(el('h2', `🤖 ${agent}`));
-    for (const o of list) {
-      const r = effective(o, now), row = el('div', null, 'row');
-      row.append(el('span', `${o.provider} · ${o.capability} ${o.resourceId} (${o.scope})`), el('span', r.severity, `badge ${r.severity}`));
-      card.append(row, el('small', `${r.reasons.join(', ')} · evidence: ${o.evidenceKind} · ${r.freshness}`));
+    for (const {o, unverified} of list) {
+      const r = effective(o, now, unverified), row = el('div', null, 'row');
+      row.append(el('span', unverified
+        ? `${o.provider} · claimed ${o.capability} ${o.resourceId} (${o.scope}) · status: UNKNOWN (claimed ${o.status})`
+        : `${o.provider} · ${o.capability} ${o.resourceId} (${o.scope})`), el('span', r.severity, `badge ${r.severity}`));
+      card.append(row, el('small', unverified
+        ? `${r.reasons.join(', ')} · evidence: unverified import (claimed ${o.evidenceKind}) · ${r.freshness}`
+        : `${r.reasons.join(', ')} · evidence: ${o.evidenceKind} · ${r.freshness}`));
     }
     grid.append(card);
   }
-  for (const o of historical) {
+  for (const {o} of historical) {
     const card = el('div', null, 'card hist');
     card.append(el('h2', `🤖 ${o.agentId} — not observed in latest complete scan`),
       el('p', `${o.provider} · ${o.capability} ${o.resourceId} (${o.scope})`),
@@ -111,7 +119,14 @@ function importSnapshot(text) {
     const next = reconcile(sameCoverage ? state.baseline : null, parsed);
     if (next.coverage === 'complete') {
       const seen = new Set(next.baseline.observations.map(keyOf));
-      historical = sameCoverage ? before.filter(o => !seen.has(keyOf(o))) : [];
+      const kept = historical.filter(h => !(h.sourceId === parsed.sourceId && h.coverageId === parsed.coverageId && seen.has(keyOf(h.o))));
+      const known = new Set(kept.map(h => `${h.sourceId}|${h.coverageId}|${keyOf(h.o)}`));
+      if (sameCoverage) for (const o of before) {
+        const id = `${parsed.sourceId}|${parsed.coverageId}|${keyOf(o)}`;
+        if (!seen.has(keyOf(o)) && !known.has(id)) { kept.push({o, sourceId: parsed.sourceId, coverageId: parsed.coverageId}); known.add(id); }
+      }
+      historical = kept;
+      baselineUnverified = true; // paste/file import: provenance is unverified regardless of claimed evidenceKind
     }
     state = {...next, _before: before};
     render(sameCoverage ? '' : 'new source/coverage — separate baseline');
