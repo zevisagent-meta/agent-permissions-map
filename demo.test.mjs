@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import vm from 'node:vm';
 import * as core from './core.mjs';
-const html=readFileSync(new URL('./index.html',import.meta.url),'utf8');
+const html=readFileSync(new URL('./demo/index.html',import.meta.url),'utf8');
 const script=html.match(/<script type="module">([\s\S]*?)<\/script>/)[1].replace(/^\s*import\s+[^;]+;/,'');
 class Node {
  constructor(){this.children=[];this._text='';this.listeners={};this.disabled=false;}
