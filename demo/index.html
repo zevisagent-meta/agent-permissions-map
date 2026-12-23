@@ -29,6 +29,7 @@ small{opacity:.7}.err{color:#ff8fa3}.hist{opacity:.75}
 <p aria-live="polite"><small id="meta"></small></p>
 <div id="alerts"></div>
 <div class="grid" id="grid"></div>
+<section class="panel" aria-label="Pending incomplete reports"><h2>Pending — incomplete reports</h2><div id="pending" aria-live="polite"></div></section>
 <section class="panel" aria-label="Changes"><h2>Changes</h2><div id="changes" aria-live="polite"></div></section>
 <p><small>Zevis AI team: Muse · dot · Instinct 👑 — evidence kinds: provider / local / self-report / manual. UNKNOWN is shown, never hidden. Self-report alone never establishes effective access.</small></p>
 <script type="module">
@@ -44,7 +45,11 @@ const demo = {schemaVersion: 1, sourceId: 'demo-source', evidenceKind: 'provider
   obs('agent-beta','vercel','project','project-demo','read','selected','internal','internal','provider'),
   obs('agent-gamma','github','repo','repo-demo','admin','selected','internal','internal','provider'),
 ]};
-const selfReport = obs('agent-alpha','drive','folder','docs-demo','read','all','sensitive','internal','self_report','demo-self');
+// A fictional incomplete (partial) self-report: shown only as pending UNKNOWN,
+// never in the grid or alerts, and never displaced by the complete demo scan
+// or by a later failed refresh of that scan.
+const pendingReport = {sourceId: 'demo-self', coverageId: 'demo-self-v1', observedAt: t0,
+  observations: [obs('agent-alpha','drive','folder','docs-demo','read','all','sensitive','internal','self_report','demo-self')]};
 let state = reconcile(null, demo);
 let historical = [];
 let baselineUnverified = false; // controlled synthetic input only, no real provider connections
@@ -75,7 +80,7 @@ function render(note = '') {
     d.append(el('b', `🚨 ${a.agentId}: `), el('span', `${a.reason} — potential combination, not proof of a leak. ${a.evidence}.`));
     alerts.append(d);
   }
-  const rows = [...(state.baseline?.observations ?? []).map(o => ({o, unverified: baselineUnverified})), {o: selfReport, unverified: false}];
+  const rows = (state.baseline?.observations ?? []).map(o => ({o, unverified: baselineUnverified}));
   const byAgent = new Map();
   for (const r of rows) { if (!byAgent.has(r.o.agentId)) byAgent.set(r.o.agentId, []); byAgent.get(r.o.agentId).push(r); }
   const grid = document.getElementById('grid'); grid.replaceChildren();
@@ -102,6 +107,13 @@ function render(note = '') {
       el('p', `${o.provider} · ${o.capability} ${o.resourceId} (${o.scope})`),
       el('small', 'Historical evidence kept visible. Not observed ≠ revoked.'));
     grid.append(card);
+  }
+  const pending = document.getElementById('pending'); pending.replaceChildren();
+  pending.append(el('p', `⏳ ${pendingReport.sourceId} · ${pendingReport.coverageId} · reported ${pendingReport.observedAt} — incomplete report, not a successful scan and not evidence of effective access.`));
+  for (const o of pendingReport.observations) {
+    const row = el('div', null, 'row');
+    row.append(el('span', `${o.agentId} · ${o.provider} · claimed ${o.capability} ${o.resourceId} (${o.scope}) · status: UNKNOWN (claimed ${o.status})`), el('span', 'unknown', 'badge unknown'));
+    pending.append(row, el('small', `Pending only — not committed, never displaces complete or verified evidence · evidence: ${o.evidenceKind} · self-report only — not independently verified`));
   }
   const box = document.getElementById('changes'); box.replaceChildren();
   if (!state.changes.length) box.append(el('p', state.coverage === 'complete'

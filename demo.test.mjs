@@ -17,7 +17,7 @@ class Node {
  set innerHTML(_v){throw Error('unsafe HTML');}
 }
 function app(){
- const nodes=new Map(['meta','alerts','grid','changes','widen','fail','reset'].map(id=>[id,new Node()]));
+ const nodes=new Map(['meta','alerts','grid','pending','changes','widen','fail','reset'].map(id=>[id,new Node()]));
  const document={createElement:()=>new Node(),getElementById:id=>{if(!nodes.has(id))throw Error('Unexpected DOM id '+id);return nodes.get(id)}};
  vm.runInNewContext(script,{...core,document},{timeout:1000});
  return {text:id=>nodes.get(id).textContent,disabled:id=>nodes.get(id).disabled,click:id=>nodes.get(id).click()};
@@ -45,6 +45,19 @@ test('failure from initial and reset are repeatable',()=>{
  assert.equal(a.disabled('widen'),false);assert.equal(a.disabled('fail'),false);a.click('widen');assert.match(a.text('changes'),/Scope widened/);
 });
 
+
+test('pending view: incomplete self-report is pending UNKNOWN only, survives widen and failed refresh',()=>{
+ const a=app();
+ assert.match(a.text('pending'),/Pending|incomplete report/);
+ assert.match(a.text('pending'),/agent-alpha · drive · claimed read docs-demo \(all\) · status: UNKNOWN \(claimed granted\)/);
+ assert.match(a.text('pending'),/not evidence of effective access/);
+ assert.doesNotMatch(a.text('grid'),/docs-demo/);
+ assert.doesNotMatch(a.text('alerts'),/docs-demo/);
+ a.click('widen');assert.match(a.text('pending'),/docs-demo/);assert.match(a.text('pending'),/status: UNKNOWN/);
+ a.click('fail');assert.match(a.text('pending'),/docs-demo/);assert.match(a.text('pending'),/status: UNKNOWN/);
+ assert.doesNotMatch(a.text('grid'),/docs-demo/);
+ a.click('reset');assert.match(a.text('pending'),/docs-demo/);assert.match(a.text('pending'),/status: UNKNOWN/);
+});
 
 test('demo module import resolves relative to the actual deployed page',()=>{
  const source=html.match(/<script type="module">[\s\S]*?from ['"]([^'"]+)['"]/)[1];
