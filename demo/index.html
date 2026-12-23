@@ -32,7 +32,7 @@ small{opacity:.7}.err{color:#ff8fa3}.hist{opacity:.75}
 <section class="panel" aria-label="Changes"><h2>Changes</h2><div id="changes" aria-live="polite"></div></section>
 <p><small>Zevis AI team: Muse · dot · Instinct 👑 — evidence kinds: provider / local / self-report / manual. UNKNOWN is shown, never hidden. Self-report alone never establishes effective access.</small></p>
 <script type="module">
-import {assess, detectCombinations, reconcile, keyOf} from './core.mjs';
+import {assess, detectCombinations, reconcile, keyOf} from '../core.mjs';
 const el = (tag, text, cls) => { const n = document.createElement(tag); if (text != null) n.textContent = text; if (cls) n.className = cls; return n; };
 const t0 = '2026-12-23T00:00:00.000Z'; // fixed fixture time, never Date.now() for demo
 const obs = (agentId, provider, resourceType, resourceId, capability, scope, sensitivity, destination, evidenceKind, sourceId='demo-source') =>
