@@ -20,6 +20,7 @@ small{opacity:.7}.err{color:#ff8fa3}.hist{opacity:.75}
 <p><small id="meta"></small></p>
 <div id="alerts"></div>
 <div class="grid" id="grid"></div>
+<section class="panel" aria-label="Pending incomplete reports"><h2>Pending — incomplete reports</h2><div id="pending"></div></section>
 <section class="panel" aria-label="Changes"><h2>Changes</h2><div id="changes"></div></section>
 <section class="panel" aria-label="Import snapshot">
   <h2>Import a snapshot</h2>
@@ -47,6 +48,8 @@ const selfReport = obs('agent-alpha','drive','folder','docs-demo','read','all','
 let state = reconcile(null, demo);
 let historical = []; // {o, sourceId, coverageId} retained per source/coverage
 let baselineUnverified = false; // provenance from ingestion path, never from JSON claims
+const pendingReports = new Map(); // partition -> last partial report; never a baseline, never effective access
+const partitionOf = s => [s.sourceId, s.evidenceKind, s.coverageId].join('|');
 function effective(o, now, unverified = false) {
   const r = assess(o, now);
   if (unverified) return {...r, severity: 'unknown', reasons: [`claimed capability: ${o.capability}`, `claimed status: ${o.status}`, 'effective capability/status: UNKNOWN', 'unverified import — claimed ' + o.evidenceKind + ', not independently verified']};
@@ -102,6 +105,16 @@ function render(note = '') {
       el('small', 'Historical evidence kept visible. Not observed ≠ revoked.'));
     grid.append(card);
   }
+  const pending = document.getElementById('pending'); pending.replaceChildren();
+  if (!pendingReports.size) pending.append(el('p', 'No incomplete reports pending.'));
+  for (const report of pendingReports.values()) {
+    pending.append(el('p', `⏳ ${report.sourceId} · ${report.coverageId} · reported ${report.observedAt} — incomplete report, not a successful scan and not evidence of effective access.`));
+    for (const o of report.observations) {
+      const row = el('div', null, 'row');
+      row.append(el('span', `${o.agentId} · ${o.provider} · claimed ${o.capability} ${o.resourceId} (${o.scope}) · status: UNKNOWN (claimed ${o.status})`), el('span', 'unknown', 'badge unknown'));
+      pending.append(row, el('small', `Pending only — not committed, never displaces complete or verified evidence · evidence: ${o.evidenceKind}`));
+    }
+  }
   const box = document.getElementById('changes'); box.replaceChildren();
   if (!state.changes.length) box.append(el('p', state.coverage === 'complete'
     ? 'No changes against the previous complete scan.'
@@ -128,6 +141,11 @@ function importSnapshot(text) {
       historical = kept;
       baselineUnverified = true; // paste/file import: provenance is unverified regardless of claimed evidenceKind
     }
+    if (next.coverage === 'partial')
+      pendingReports.set(partitionOf(parsed), {sourceId: parsed.sourceId, coverageId: parsed.coverageId, observedAt: parsed.collectedAt, observations: next.uncommittedObservations});
+    else if (next.coverage === 'complete')
+      pendingReports.delete(partitionOf(parsed));
+    // coverage 'error': keep the last pending report untouched
     state = {...next, _before: before};
     render(sameCoverage ? '' : 'new source/coverage — separate baseline');
   } catch {

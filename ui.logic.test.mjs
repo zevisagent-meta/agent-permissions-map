@@ -18,7 +18,7 @@ class Node {
   set innerHTML(_v){throw Error('unsafe innerHTML used');}
 }
 function app(){
- const nodes=new Map(['meta','alerts','grid','changes','paste','importBtn','file','error'].map(id=>[id,new Node(id)]));
+ const nodes=new Map(['meta','alerts','grid','pending','changes','paste','importBtn','file','error'].map(id=>[id,new Node(id)]));
  const document={createElement:tag=>new Node(tag),getElementById:id=>{if(!nodes.has(id))throw Error('Unexpected DOM id '+id);return nodes.get(id)}};
  vm.runInNewContext(script,{...core,document},{timeout:1000});
  return {text:id=>nodes.get(id).textContent,card:agent=>nodes.get('grid').children.find(n=>n.children[0]?.textContent==='🤖 '+agent)?.textContent||'',import(value){nodes.get('paste').value=typeof value==='string'?value:JSON.stringify(value);nodes.get('importBtn').click();}};
@@ -36,3 +36,16 @@ test('G: invalid/hostile inputs rejected without clearing prior state',()=>{cons
 test('I: failed first source is not displayed as successful empty',()=>{const a=app();a.import(snap([],{sourceId:'new-source',state:'error'}));assert.match(a.text('meta'),/Last success: never/);assert.match(a.text('meta'),/Coverage: error/);assert.doesNotMatch(a.text('grid'),/Complete scan with zero observations/);});
 test('J: history survives two complete scans',()=>{const a=app();a.import(snap([row()]));assert.match(a.text('grid'),/agent-beta — not observed/);a.import(snap([row({observedAt:t2})],{collectedAt:t2}));assert.match(a.text('grid'),/agent-beta — not observed/);});
 test('K: pasted record cannot prove its own provider verification',()=>{const a=app();a.import(snap([row({agentId:'demo-imported',resourceId:'alias-imported'})]));assert.match(a.card('demo-imported'),/demo-imported/);assert.match(a.card('demo-imported'),/unverified import|claimed provider|not independently verified|manual import/i);});
+
+test('L: partial report renders only as pending UNKNOWN, survives failure, clears on complete',()=>{
+ const a=app();
+ a.import(snap([row({resourceId:'partial-only'})],{state:'partial'}));
+ assert.match(a.text('pending'),/partial-only/);
+ assert.match(a.text('pending'),/status: UNKNOWN/);
+ assert.match(a.text('pending'),/not evidence of effective access/);
+ assert.doesNotMatch(a.text('grid'),/partial-only/);
+ a.import(snap([],{state:'error',collectedAt:t2}));
+ assert.match(a.text('pending'),/partial-only/);
+ a.import(snap([row({observedAt:t2})],{collectedAt:'2026-12-26T12:00:00.000Z'}));
+ assert.match(a.text('pending'),/No incomplete reports pending/);
+});
