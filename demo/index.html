@@ -1,0 +1,153 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Agent Permissions Map — Fictional demo</title>
+<style>
+*{box-sizing:border-box}body{font-family:system-ui;background:#0f1226;color:#eef;margin:0;padding:24px;overflow-wrap:anywhere}
+h1{margin:0}.sub{opacity:.75}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(260px,100%),1fr));gap:16px;margin-top:20px}
+.card{background:#1a1e3d;border-radius:18px;padding:18px;box-shadow:0 8px 30px #0006;min-width:0}
+.badge{display:inline-block;padding:2px 10px;border-radius:99px;font-size:12px;white-space:nowrap}
+.critical{background:#ff4d6d}.high{background:#ff9f43;color:#222}.medium{background:#ffd166;color:#222}.low{background:#2ed573;color:#062}.unknown{background:#888;color:#111}
+.row{display:flex;justify-content:space-between;gap:10px;padding:6px 0;border-bottom:1px solid #ffffff14}
+.alert{background:#3d1420;border:1px solid #ff4d6d;border-radius:14px;padding:14px;margin-top:16px}
+.panel{background:#161a36;border:1px solid #ffffff22;border-radius:14px;padding:14px;margin-top:16px}
+textarea{width:100%;min-height:90px;background:#0b0e20;color:#eef;border:1px solid #ffffff33;border-radius:10px;padding:10px}
+button{background:#6c5ce7;color:#fff;border:0;border-radius:12px;padding:12px 16px;cursor:pointer;font:inherit;min-height:44px}button:disabled{opacity:.45;cursor:default}.actions{display:flex;gap:8px;flex-wrap:wrap}.actions button{min-width:0;max-width:100%}@media(max-width:480px){body{padding:16px}.actions button{width:100%}.row{flex-wrap:wrap}}
+small{opacity:.7}.err{color:#ff8fa3}.hist{opacity:.75}
+</style></head>
+<body>
+<h1>🗺️ Agent Permissions Map</h1>
+<p class="sub">See how agent permissions change over time. All permissions, agents, dates and providers here are fictional simulations. No accounts are connected.</p>
+<section class="panel" aria-label="Demo controls">
+  <h2>Try it</h2>
+  <p>Widen a fictional GitHub grant, then simulate a failed refresh. The last successful scan must remain visible.</p>
+  <div class="actions">
+    <button id="widen" type="button">Simulate wider access</button>
+    <button id="fail" type="button">Simulate failed refresh</button>
+    <button id="reset" type="button">Reset demo</button>
+  </div>
+</section>
+<p aria-live="polite"><small id="meta"></small></p>
+<div id="alerts"></div>
+<div class="grid" id="grid"></div>
+<section class="panel" aria-label="Changes"><h2>Changes</h2><div id="changes" aria-live="polite"></div></section>
+<p><small>Zevis AI team: Muse · dot · Instinct 👑 — evidence kinds: provider / local / self-report / manual. UNKNOWN is shown, never hidden. Self-report alone never establishes effective access.</small></p>
+<script type="module">
+import {assess, detectCombinations, reconcile, keyOf} from './core.mjs';
+const el = (tag, text, cls) => { const n = document.createElement(tag); if (text != null) n.textContent = text; if (cls) n.className = cls; return n; };
+const t0 = '2026-12-23T00:00:00.000Z'; // fixed fixture time, never Date.now() for demo
+const obs = (agentId, provider, resourceType, resourceId, capability, scope, sensitivity, destination, evidenceKind, sourceId='demo-source') =>
+  ({agentId, provider, resourceType, resourceId, capability, scope, sensitivity, destination, evidenceKind, observedAt: t0, expiresAt: null, status: 'granted', sourceId});
+const demo = {schemaVersion: 1, sourceId: 'demo-source', evidenceKind: 'provider', coverageId: 'demo-v1', collectedAt: t0, state: 'complete', observations: [
+  obs('agent-alpha','gmail','mailbox','main-mail','read','selected','sensitive','internal','provider'),
+  obs('agent-alpha','gmail','mailbox','main-mail','send','selected','sensitive','external','provider'),
+  obs('agent-alpha','github','repo','repo-demo','write','selected','internal','internal','provider'),
+  obs('agent-beta','vercel','project','project-demo','read','selected','internal','internal','provider'),
+  obs('agent-gamma','github','repo','repo-demo','admin','selected','internal','internal','provider'),
+]};
+const selfReport = obs('agent-alpha','drive','folder','docs-demo','read','all','sensitive','internal','self_report','demo-self');
+let state = reconcile(null, demo);
+let historical = [];
+let baselineUnverified = false; // controlled synthetic input only, no real provider connections
+function effective(o, now, unverified = false) {
+  const r = assess(o, now);
+  if (unverified) return {...r, severity: 'unknown', reasons: [`claimed capability: ${o.capability}`, `claimed status: ${o.status}`, 'effective capability/status: UNKNOWN', 'unverified import — claimed ' + o.evidenceKind + ', not independently verified']};
+  return o.evidenceKind === 'self_report'
+    ? {...r, severity: 'unknown', reasons: [...r.reasons, 'self-report only — not independently verified']} : r;
+}
+function describe(c) {
+  const before = new Map((state._before ?? []).map(o => [keyOf(o), o]));
+  const after = new Map((state.baseline?.observations ?? []).map(o => [keyOf(o), o]));
+  const o = after.get(c.key) ?? before.get(c.key);
+  const who = o ? `${o.agentId} · ${o.provider} ${o.capability} ${o.resourceId}` : c.key;
+  if (c.type === 'scope_widened') return `⚠️ Scope widened: ${who} — ${before.get(c.key)?.scope} → ${after.get(c.key)?.scope}`;
+  if (c.type === 'not_observed') return `👀 Not observed (not proof of revocation): ${who}`;
+  if (c.type === 'provider_reported_revoked') return baselineUnverified ? `⛔ Claimed revocation (unverified import, not provider-verified): ${who}` : `⛔ Simulated provider reported revoked: ${who}`;
+  if (c.type === 'new_evidence') return `✨ New evidence: ${who}`;
+  return `🔄 Evidence changed (${(c.changed ?? []).join(', ')}): ${who}`;
+}
+function render(note = '') {
+  const now = state.latestAttemptAt;
+  document.getElementById('meta').textContent =
+    `Last attempt: ${state.latestAttemptAt} · Last success: ${state.lastSuccessfulAt ?? 'never'} · Coverage: ${state.coverage}` + (note ? ` · ${note}` : '');
+  const alerts = document.getElementById('alerts'); alerts.replaceChildren();
+  for (const a of detectCombinations(baselineUnverified ? [] : (state.baseline?.observations ?? []))) {
+    const d = el('div', null, 'alert');
+    d.append(el('b', `🚨 ${a.agentId}: `), el('span', `${a.reason} — potential combination, not proof of a leak. ${a.evidence}.`));
+    alerts.append(d);
+  }
+  const rows = [...(state.baseline?.observations ?? []).map(o => ({o, unverified: baselineUnverified})), {o: selfReport, unverified: false}];
+  const byAgent = new Map();
+  for (const r of rows) { if (!byAgent.has(r.o.agentId)) byAgent.set(r.o.agentId, []); byAgent.get(r.o.agentId).push(r); }
+  const grid = document.getElementById('grid'); grid.replaceChildren();
+  if (!state.baseline || !state.lastSuccessfulAt)
+    grid.append(el('div', 'No successful check yet for this source — no successful scan has completed, so there is no evidence to show. This is not an empty result and not proof anything was revoked.', 'card'));
+  else if (!(state.baseline?.observations ?? []).length)
+    grid.append(el('div', 'Complete scan with zero observations — an explicit empty result, different from a failed scan, and not proof anything was revoked.', 'card'));
+  for (const [agent, list] of byAgent) {
+    const card = el('div', null, 'card'); card.append(el('h2', `🤖 ${agent}`));
+    for (const {o, unverified} of list) {
+      const r = effective(o, now, unverified), row = el('div', null, 'row');
+      row.append(el('span', unverified
+        ? `${o.provider} · claimed ${o.capability} ${o.resourceId} (${o.scope}) · status: UNKNOWN (claimed ${o.status})`
+        : `${o.provider} · ${o.capability} ${o.resourceId} (${o.scope})`), el('span', r.severity, `badge ${r.severity}`));
+      card.append(row, el('small', unverified
+        ? `${r.reasons.join(', ')} · evidence: unverified import (claimed ${o.evidenceKind}) · ${r.freshness}`
+        : `${r.reasons.join(', ')} · simulated evidence: ${o.evidenceKind} · ${r.freshness}`));
+    }
+    grid.append(card);
+  }
+  for (const {o} of historical) {
+    const card = el('div', null, 'card hist');
+    card.append(el('h2', `🤖 ${o.agentId} — not observed in latest complete scan`),
+      el('p', `${o.provider} · ${o.capability} ${o.resourceId} (${o.scope})`),
+      el('small', 'Historical evidence kept visible. Not observed ≠ revoked.'));
+    grid.append(card);
+  }
+  const box = document.getElementById('changes'); box.replaceChildren();
+  if (!state.changes.length) box.append(el('p', state.coverage === 'complete'
+    ? 'No changes against the previous complete scan.'
+    : `Latest scan was ${state.coverage}: previous evidence and last-success time are retained, nothing was revoked.`));
+  for (const c of state.changes) box.append(el('p', describe(c)));
+}
+// Fixed in-memory demo snapshots. No input, storage, requests or live credentials.
+const t1 = '2026-12-24T00:00:00.000Z';
+const t2 = '2026-12-25T12:00:00.000Z';
+let stage = 'initial';
+function syncControls() {
+  document.getElementById('widen').disabled = stage !== 'initial';
+  document.getElementById('fail').disabled = stage === 'failed';
+}
+function simulateWider() {
+  if (stage !== 'initial') return;
+  const before = state.baseline.observations;
+  const observations = before.map(o => ({
+    ...o, observedAt: t1,
+    scope: o.agentId === 'agent-alpha' && o.provider === 'github' && o.capability === 'write' ? 'all' : o.scope
+  }));
+  state = {...reconcile(state.baseline, {...demo, collectedAt: t1, observations}), _before: before};
+  stage = 'widened';
+  render('Simulated successful refresh — fictional data only');
+  syncControls();
+}
+function simulateFailed() {
+  if (stage === 'failed') return;
+  const before = state.baseline.observations;
+  state = {...reconcile(state.baseline, {...demo, collectedAt: t2, state: 'error', observations: []}), _before: before};
+  stage = 'failed';
+  render('Simulated refresh failed — last-known fictional permissions, not current verification');
+  syncControls();
+}
+function resetDemo() {
+  stage = 'initial';
+  state = reconcile(null, demo);
+  historical = [];
+  render('Simulation reset');
+  syncControls();
+}
+document.getElementById('widen').addEventListener('click', simulateWider);
+document.getElementById('fail').addEventListener('click', simulateFailed);
+document.getElementById('reset').addEventListener('click', resetDemo);
+render('Fictional simulation');
+syncControls();
+</script></body></html>
+

@@ -1,0 +1,46 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import vm from 'node:vm';
+import * as core from './core.mjs';
+const html=readFileSync(new URL('./index.html',import.meta.url),'utf8');
+const script=html.match(/<script type="module">([\s\S]*?)<\/script>/)[1].replace(/^\s*import\s+[^;]+;/,'');
+class Node {
+ constructor(){this.children=[];this._text='';this.listeners={};this.disabled=false;}
+ set textContent(v){this._text=String(v??'');this.children=[];}
+ get textContent(){return this._text+this.children.map(c=>c.textContent).join('\n');}
+ append(...nodes){this.children.push(...nodes);}
+ replaceChildren(...nodes){this.children=nodes;this._text='';}
+ addEventListener(name,fn){this.listeners[name]=fn;}
+ click(){if(!this.disabled)this.listeners.click?.();}
+ set innerHTML(_v){throw Error('unsafe HTML');}
+}
+function app(){
+ const nodes=new Map(['meta','alerts','grid','changes','widen','fail','reset'].map(id=>[id,new Node()]));
+ const document={createElement:()=>new Node(),getElementById:id=>{if(!nodes.has(id))throw Error('Unexpected DOM id '+id);return nodes.get(id)}};
+ vm.runInNewContext(script,{...core,document},{timeout:1000});
+ return {text:id=>nodes.get(id).textContent,disabled:id=>nodes.get(id).disabled,click:id=>nodes.get(id).click()};
+}
+const base='2026-12-23T00:00:00.000Z',widened='2026-12-24T00:00:00.000Z',failed='2026-12-25T12:00:00.000Z';
+test('fixture-only demo: no import, external requests, or account connection',()=>{
+ assert.doesNotMatch(html,/<input|<textarea|fetch\(|localStorage|sessionStorage|XMLHttpRequest|<script[^>]*src=/);
+ assert.match(html,/fictional simulations/);assert.match(app().text('grid'),/simulated evidence/);
+});
+test('widen increases exactly one scope and retains all agents',()=>{
+ const a=app();a.click('widen');assert.match(a.text('meta'),new RegExp('Last success: '+widened));
+ assert.match(a.text('changes'),/Scope widened.*github write repo-demo.*selected → all/);
+ assert.match(a.text('grid'),/agent-beta/);assert.match(a.text('grid'),/agent-gamma/);assert.match(a.text('grid'),/github · write repo-demo \(all\)/);
+ assert.equal(a.disabled('widen'),true);
+});
+test('failed refresh retains widened grant and previous success timestamp',()=>{
+ const a=app();a.click('widen');a.click('fail');assert.match(a.text('meta'),new RegExp('Last attempt: '+failed));
+ assert.match(a.text('meta'),new RegExp('Last success: '+widened));assert.match(a.text('meta'),/Coverage: error/);
+ assert.match(a.text('changes'),/previous evidence and last-success time are retained/);
+ assert.match(a.text('grid'),/github · write repo-demo \(all\)/);assert.match(a.text('grid'),/agent-beta/);assert.match(a.text('grid'),/stale/);
+});
+test('failure from initial and reset are repeatable',()=>{
+ const a=app();a.click('fail');assert.match(a.text('meta'),new RegExp('Last success: '+base));assert.match(a.text('meta'),/Coverage: error/);
+ a.click('reset');assert.match(a.text('meta'),/Coverage: complete/);assert.match(a.text('grid'),/github · write repo-demo \(selected\)/);
+ assert.equal(a.disabled('widen'),false);assert.equal(a.disabled('fail'),false);a.click('widen');assert.match(a.text('changes'),/Scope widened/);
+});
+
