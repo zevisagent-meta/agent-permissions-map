@@ -5,8 +5,9 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import vm from 'node:vm';
 import * as core from './core.mjs';
+import * as ledger from './evidence-ledger.mjs';
 const src=readFileSync(new URL('./index.html',import.meta.url),'utf8');
-const script=src.match(/<script type="module">([\s\S]*?)<\/script>/)[1].replace(/^\s*import\s+[^;]+;/,'');
+const script=src.match(/<script type="module">([\s\S]*?)<\/script>/)[1].replace(/^\s*import\s+[^;]+;/gm,'');
 class Node {
   constructor(tag){this.tag=tag;this.children=[];this._text='';this.listeners={};this.value='';this.className='';}
   set textContent(v){this._text=String(v??'');this.children=[];}
@@ -20,10 +21,10 @@ class Node {
 function app(){
  const nodes=new Map(['meta','alerts','grid','pending','changes','paste','importBtn','file','error'].map(id=>[id,new Node(id)]));
  const document={createElement:tag=>new Node(tag),getElementById:id=>{if(!nodes.has(id))throw Error('Unexpected DOM id '+id);return nodes.get(id)}};
- vm.runInNewContext(script,{...core,document},{timeout:1000});
+ vm.runInNewContext(script,{...core,...ledger,document},{timeout:1000});
  return {text:id=>nodes.get(id).textContent,card:agent=>nodes.get('grid').children.find(n=>n.children[0]?.textContent==='🤖 '+agent)?.textContent||'',import(value){nodes.get('paste').value=typeof value==='string'?value:JSON.stringify(value);nodes.get('importBtn').click();}};
 }
-const t0='2026-12-23T00:00:00.000Z',t1='2026-12-24T12:00:00.000Z',t2='2026-12-25T12:00:00.000Z';
+const t0='2026-12-23T00:00:00.000Z',t1='2026-12-24T12:00:00.000Z',t2='2026-12-25T12:00:00.000Z',t3='2026-12-26T12:00:00.000Z';
 const row=(overrides={})=>({agentId:'agent-alpha',provider:'gmail',resourceType:'mailbox',resourceId:'main-mail',capability:'read',scope:'selected',sensitivity:'sensitive',destination:'internal',evidenceKind:'provider',observedAt:t1,expiresAt:null,status:'granted',sourceId:'demo-source',...overrides});
 const snap=(observations=[],overrides={})=>({schemaVersion:1,sourceId:'demo-source',evidenceKind:'provider',coverageId:'demo-v1',collectedAt:t1,state:'complete',observations,...overrides});
 test('A: fictional cards, evidence and correct initial times',()=>{const a=app();for(const x of ['agent-alpha','agent-beta','agent-gamma','evidence: provider'])assert.ok(a.text('grid').includes(x),x);assert.match(a.text('meta'),/Last success: 2026-12-23T00:00:00.000Z/);});
@@ -48,4 +49,39 @@ test('L: partial report renders only as pending UNKNOWN, survives failure, clear
  assert.match(a.text('pending'),/partial-only/);
  a.import(snap([row({observedAt:t2})],{collectedAt:'2026-12-26T12:00:00.000Z'}));
  assert.match(a.text('pending'),/No incomplete reports pending/);
+});
+
+test('M: multi-source errors keep each source baseline and last success separate',()=>{
+ const a=app();
+ // complete record for source A at t1, error for source B at t2, error for source A at t3
+ a.import(snap([row({agentId:'agent-a',resourceId:'record-a',sourceId:'source-a'})],{sourceId:'source-a',coverageId:'coverage-a',collectedAt:t1}));
+ a.import(snap([],{sourceId:'source-b',coverageId:'coverage-b',state:'error',collectedAt:t2}));
+ a.import(snap([],{sourceId:'source-a',coverageId:'coverage-a',state:'error',collectedAt:t3}));
+ assert.match(a.text('grid'),/record-a/);
+ assert.match(a.text('meta'),new RegExp('source-a[^\\n]*Last attempt: '+t3+'[^\\n]*Last success: '+t1+'[^\\n]*Coverage: error'));
+ assert.doesNotMatch(a.text('meta'),/source-a[^\n]*Last success: never/);
+ assert.match(a.text('meta'),/source-b[^\n]*Last success: never[^\n]*Coverage: error/);
+ assert.match(a.text('grid'),/agent-beta/); // demo fixture partition untouched
+});
+test('N: stale complete snapshot is rejected and cannot clear pending or error state',()=>{
+ const a=app();
+ // partial pending at t1, error at t3, then a late empty complete snapshot from t2
+ a.import(snap([row({resourceId:'partial-only'})],{state:'partial',collectedAt:t1}));
+ a.import(snap([],{state:'error',collectedAt:t3}));
+ a.import(snap([],{state:'complete',collectedAt:t2}));
+ assert.match(a.text('error'),/Non-monotonic attempt/);
+ assert.match(a.text('pending'),/partial-only/);
+ assert.match(a.text('pending'),/status: UNKNOWN/);
+ assert.match(a.text('meta'),new RegExp('demo-source[^\\n]*Last attempt: '+t3+'[^\\n]*Last success: '+t0+'[^\\n]*Coverage: error'));
+ assert.doesNotMatch(a.text('grid'),/Complete scan with zero observations/);
+ assert.match(a.text('grid'),/agent-beta/);
+});
+test('O: demo fixture and manual import stay clearly separate',()=>{
+ const a=app();
+ a.import(snap([row({agentId:'agent-manual',resourceId:'record-manual',sourceId:'source-manual'})],{sourceId:'source-manual',coverageId:'coverage-manual',collectedAt:t1}));
+ assert.match(a.text('meta'),/demo-source[^\n]*demo fixture/);
+ assert.match(a.text('meta'),/source-manual[^\n]*manual import \(unverified\)/);
+ assert.match(a.card('agent-manual'),/status: UNKNOWN/);
+ assert.match(a.card('agent-manual'),/manual import/);
+ assert.match(a.text('alerts'),/Demo fixture:.*Sensitive read \+ external send/s);
 });

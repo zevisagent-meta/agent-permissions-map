@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Agent Permissions Map — Agent Permissions Map</title>
+<title>Agent Permissions Map</title>
 <style>
 *{box-sizing:border-box}body{font-family:system-ui;background:#0f1226;color:#eef;margin:0;padding:24px;overflow-wrap:anywhere}
 h1{margin:0}.sub{opacity:.75}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(260px,100%),1fr));gap:16px;margin-top:20px}
@@ -24,7 +24,7 @@ small{opacity:.7}.err{color:#ff8fa3}.hist{opacity:.75}
 <section class="panel" aria-label="Changes"><h2>Changes</h2><div id="changes"></div></section>
 <section class="panel" aria-label="Import snapshot">
   <h2>Import a snapshot</h2>
-  <p><small>Paste snapshot JSON (schema v1, metadata only — never secret values). Strictly validated, rendered as text only. A failed or partial scan never erases the last successful evidence; “not observed” is never shown as “revoked”. Try examples/demo-snapshot-v2.json.</small></p>
+  <p><small>Paste snapshot JSON (schema v1, metadata only — never secret values). Strictly validated, rendered as text only, and kept per source in the evidence ledger: a failed, partial or stale attempt never erases another source’s last successful evidence, and “not observed” is never shown as “revoked”. Manual imports are unverified — claimed provider evidence in JSON is not proof. Demo fixture data is labelled separately. Try examples/demo-snapshot-v2.json.</small></p>
   <textarea id="paste" aria-label="Snapshot JSON" placeholder='{"schemaVersion":1,...}'></textarea>
   <p><button id="importBtn" type="button">Import snapshot</button>
      <input id="file" type="file" accept="application/json,.json" aria-label="Snapshot file"></p>
@@ -32,7 +32,8 @@ small{opacity:.7}.err{color:#ff8fa3}.hist{opacity:.75}
 </section>
 <p><small>Zevis AI team: Muse · dot · Instinct 👑 — evidence kinds: provider / local / self-report / manual. UNKNOWN is shown, never hidden. Self-report alone never establishes effective access.</small></p>
 <script type="module">
-import {assess, detectCombinations, reconcile, keyOf} from './core.mjs';
+import {assess, detectCombinations, keyOf} from './core.mjs';
+import {newLedger, ingestSnapshot, projectLedger} from './evidence-ledger.mjs';
 const el = (tag, text, cls) => { const n = document.createElement(tag); if (text != null) n.textContent = text; if (cls) n.className = cls; return n; };
 const t0 = '2026-12-23T00:00:00.000Z'; // fixed fixture time, never Date.now() for demo
 const obs = (agentId, provider, resourceType, resourceId, capability, scope, sensitivity, destination, evidenceKind, sourceId='demo-source') =>
@@ -44,112 +45,131 @@ const demo = {schemaVersion: 1, sourceId: 'demo-source', evidenceKind: 'provider
   obs('agent-beta','vercel','project','project-demo','read','selected','internal','internal','provider'),
   obs('agent-gamma','github','repo','repo-demo','admin','selected','internal','internal','provider'),
 ]};
-const selfReport = obs('agent-alpha','drive','folder','docs-demo','read','all','sensitive','internal','self_report','demo-self');
-let state = reconcile(null, demo);
-let historical = []; // {o, sourceId, coverageId} retained per source/coverage
-let baselineUnverified = false; // provenance from ingestion path, never from JSON claims
-const pendingReports = new Map(); // partition -> last partial report; never a baseline, never effective access
-const partitionOf = s => [s.sourceId, s.evidenceKind, s.coverageId].join('|');
-function effective(o, now, unverified = false) {
-  const r = assess(o, now);
-  if (unverified) return {...r, severity: 'unknown', reasons: [`claimed capability: ${o.capability}`, `claimed status: ${o.status}`, 'effective capability/status: UNKNOWN', 'unverified import — claimed ' + o.evidenceKind + ', not independently verified']};
-  return o.evidenceKind === 'self_report'
-    ? {...r, severity: 'unknown', reasons: [...r.reasons, 'self-report only — not independently verified']} : r;
+const demoSelfReport = {schemaVersion: 1, sourceId: 'demo-self', evidenceKind: 'self_report', coverageId: 'demo-self-v1', collectedAt: t0, state: 'complete',
+  observations: [obs('agent-alpha','drive','folder','docs-demo','read','all','sensitive','internal','self_report','demo-self')]};
+// The evidence ledger is the single source of truth for ingestion and projection:
+// one partition per (ingestion path, source, evidence kind, coverage). A failed or
+// stale attempt for one source can never wipe another source's baseline, and a
+// non-monotonic attempt is rejected by the ledger instead of clearing pending data.
+// Demo fixture partitions are labelled as demo until a complete manual import
+// supersedes their baseline; paste/file imports are always manual_import, so
+// claimed provider evidence from JSON is never treated as verified.
+let ledger = newLedger();
+const demoPartitions = new Set();
+const changeContext = new Map(); // partition id -> observations before its latest ingest (diff display only)
+const partitionIdOf = s => JSON.stringify(['manual_import', s?.sourceId, s?.evidenceKind, s?.coverageId]);
+function ingest(input, {demoFixture = false} = {}) {
+  const id = partitionIdOf(input);
+  const before = ledger.partitions.find(p => p.id === id)?.baseline?.observations ?? [];
+  ledger = ingestSnapshot(ledger, input); // throws on invalid / non-monotonic; ledger untouched then
+  changeContext.set(id, before);
+  if (demoFixture) demoPartitions.add(id);
+  else if (input.state === 'complete') demoPartitions.delete(id);
+  // partial/error manual attempts keep the previous baseline (and its demo label, if any)
 }
-function describe(c) {
-  const before = new Map((state._before ?? []).map(o => [keyOf(o), o]));
-  const after = new Map((state.baseline?.observations ?? []).map(o => [keyOf(o), o]));
+ingest(demo, {demoFixture: true});
+ingest(demoSelfReport, {demoFixture: true});
+const isDemo = p => demoPartitions.has(p.id);
+const provenanceLabel = p => isDemo(p) ? 'demo fixture' : p.verified ? 'verified provider' : 'manual import (unverified)';
+function describe(p, c) {
+  const before = new Map((changeContext.get(p.id) ?? []).map(o => [keyOf(o), o]));
+  const after = new Map((p.baseline?.observations ?? []).map(o => [keyOf(o), o]));
   const o = after.get(c.key) ?? before.get(c.key);
   const who = o ? `${o.agentId} · ${o.provider} ${o.capability} ${o.resourceId}` : c.key;
   if (c.type === 'scope_widened') return `⚠️ Scope widened: ${who} — ${before.get(c.key)?.scope} → ${after.get(c.key)?.scope}`;
   if (c.type === 'not_observed') return `👀 Not observed (not proof of revocation): ${who}`;
-  if (c.type === 'provider_reported_revoked') return baselineUnverified ? `⛔ Claimed revocation (unverified import, not provider-verified): ${who}` : `⛔ Provider reported revoked: ${who}`;
+  if (c.type === 'claimed_revocation') return `⛔ Claimed revocation (unverified import, not provider-verified): ${who}`;
+  if (c.type === 'provider_reported_revoked') return `⛔ Provider reported revoked: ${who}`;
   if (c.type === 'new_evidence') return `✨ New evidence: ${who}`;
   return `🔄 Evidence changed (${(c.changed ?? []).join(', ')}): ${who}`;
 }
-function render(note = '') {
-  const now = state.latestAttemptAt;
-  document.getElementById('meta').textContent =
-    `Last attempt: ${state.latestAttemptAt} · Last success: ${state.lastSuccessfulAt ?? 'never'} · Coverage: ${state.coverage}` + (note ? ` · ${note}` : '');
+function rowView(p, o, now) {
+  const demoRow = isDemo(p);
+  if (!demoRow && !p.verified) return {
+    severity: 'unknown',
+    main: `${o.provider} · claimed ${o.capability} ${o.resourceId} (${o.scope}) · status: UNKNOWN (claimed ${o.status})`,
+    detail: `claimed capability: ${o.capability}, claimed status: ${o.status}, effective capability/status: UNKNOWN, unverified import — claimed ${o.evidenceKind}, not independently verified · evidence: ${o.evidenceKind} · manual import · ${o.freshness} · source: ${p.sourceId}`,
+  };
+  const r = assess(o, now);
+  const selfReport = o.evidenceKind === 'self_report';
+  return {
+    severity: selfReport ? 'unknown' : (p.verified ? o.effectiveRisk : o.claimedRisk ?? r.severity),
+    main: `${o.provider} · ${o.capability} ${o.resourceId} (${o.scope})`,
+    detail: `${[...r.reasons, ...(selfReport ? ['self-report only — not independently verified'] : [])].join(', ')} · evidence: ${o.evidenceKind} · ${provenanceLabel(p)} · ${o.freshness} · source: ${p.sourceId}`,
+  };
+}
+function render() {
+  const now = ledger.partitions.map(p => p.latestAttemptAt).sort().at(-1) ?? t0;
+  const {partitions, verifiedPotentialCombinations} = projectLedger(ledger, now);
+  document.getElementById('meta').textContent = partitions.map(p =>
+    `${p.sourceId} · ${p.coverageId} · ${provenanceLabel(p)} · Last attempt: ${p.latestAttemptAt} · Last success: ${p.lastSuccessfulAt ?? 'never'} · Coverage: ${p.coverage}`
+  ).join('\n');
   const alerts = document.getElementById('alerts'); alerts.replaceChildren();
-  for (const a of detectCombinations(baselineUnverified ? [] : (state.baseline?.observations ?? []))) {
-    const d = el('div', null, 'alert');
-    d.append(el('b', `🚨 ${a.agentId}: `), el('span', `${a.reason} — potential combination, not proof of a leak. ${a.evidence}.`));
-    alerts.append(d);
-  }
-  const rows = [...(state.baseline?.observations ?? []).map(o => ({o, unverified: baselineUnverified})), {o: selfReport, unverified: false}];
-  const byAgent = new Map();
-  for (const r of rows) { if (!byAgent.has(r.o.agentId)) byAgent.set(r.o.agentId, []); byAgent.get(r.o.agentId).push(r); }
+  const demoAlerts = partitions.filter(isDemo).flatMap(p => detectCombinations(p.baseline?.observations ?? []));
+  for (const [label, list] of [['Demo fixture', demoAlerts], ['Verified', verifiedPotentialCombinations]])
+    for (const a of list) {
+      const d = el('div', null, 'alert');
+      d.append(el('b', `${label}: 🚨 ${a.agentId}: `), el('span', `${a.reason} — potential combination, not proof of a leak. ${a.evidence}.`));
+      alerts.append(d);
+    }
   const grid = document.getElementById('grid'); grid.replaceChildren();
-  if (!state.baseline || !state.lastSuccessfulAt)
-    grid.append(el('div', 'No successful check yet for this source — no successful scan has completed, so there is no evidence to show. This is not an empty result and not proof anything was revoked.', 'card'));
-  else if (!(state.baseline?.observations ?? []).length)
-    grid.append(el('div', 'Complete scan with zero observations — an explicit empty result, different from a failed scan, and not proof anything was revoked.', 'card'));
+  for (const p of partitions) {
+    if (!p.baseline || !p.lastSuccessfulAt)
+      grid.append(el('div', `No successful check yet for this source (${p.sourceId}) — no successful scan has completed, so there is no evidence to show. This is not an empty result and not proof anything was revoked.`, 'card'));
+    else if (!p.observations.length)
+      grid.append(el('div', `Complete scan with zero observations (${p.sourceId}) — an explicit empty result, different from a failed scan, and not proof anything was revoked.`, 'card'));
+  }
+  const byAgent = new Map();
+  for (const p of partitions) for (const o of p.observations) {
+    if (!byAgent.has(o.agentId)) byAgent.set(o.agentId, []);
+    byAgent.get(o.agentId).push({p, o});
+  }
   for (const [agent, list] of byAgent) {
     const card = el('div', null, 'card'); card.append(el('h2', `🤖 ${agent}`));
-    for (const {o, unverified} of list) {
-      const r = effective(o, now, unverified), row = el('div', null, 'row');
-      row.append(el('span', unverified
-        ? `${o.provider} · claimed ${o.capability} ${o.resourceId} (${o.scope}) · status: UNKNOWN (claimed ${o.status})`
-        : `${o.provider} · ${o.capability} ${o.resourceId} (${o.scope})`), el('span', r.severity, `badge ${r.severity}`));
-      card.append(row, el('small', unverified
-        ? `${r.reasons.join(', ')} · evidence: unverified import (claimed ${o.evidenceKind}) · ${r.freshness}`
-        : `${r.reasons.join(', ')} · evidence: ${o.evidenceKind} · ${r.freshness}`));
+    for (const {p, o} of list) {
+      const v = rowView(p, o, now), row = el('div', null, 'row');
+      row.append(el('span', v.main), el('span', v.severity, `badge ${v.severity}`));
+      card.append(row, el('small', v.detail));
     }
     grid.append(card);
   }
-  for (const {o} of historical) {
+  for (const p of partitions) for (const {observation: o} of p.history) {
     const card = el('div', null, 'card hist');
     card.append(el('h2', `🤖 ${o.agentId} — not observed in latest complete scan`),
       el('p', `${o.provider} · ${o.capability} ${o.resourceId} (${o.scope})`),
-      el('small', 'Historical evidence kept visible. Not observed ≠ revoked.'));
+      el('small', `Historical evidence kept visible (source: ${p.sourceId}). Not observed ≠ revoked.`));
     grid.append(card);
   }
   const pending = document.getElementById('pending'); pending.replaceChildren();
-  if (!pendingReports.size) pending.append(el('p', 'No incomplete reports pending.'));
-  for (const report of pendingReports.values()) {
-    pending.append(el('p', `⏳ ${report.sourceId} · ${report.coverageId} · reported ${report.observedAt} — incomplete report, not a successful scan and not evidence of effective access.`));
-    for (const o of report.observations) {
+  const pendingPartitions = partitions.filter(p => p.pendingObservations.length);
+  if (!pendingPartitions.length) pending.append(el('p', 'No incomplete reports pending.'));
+  for (const p of pendingPartitions) {
+    pending.append(el('p', `⏳ ${p.sourceId} · ${p.coverageId} · reported ${p.pendingReport.observedAt} — manual import, incomplete report, not a successful scan and not evidence of effective access.`));
+    for (const o of p.pendingObservations) {
       const row = el('div', null, 'row');
       row.append(el('span', `${o.agentId} · ${o.provider} · claimed ${o.capability} ${o.resourceId} (${o.scope}) · status: UNKNOWN (claimed ${o.status})`), el('span', 'unknown', 'badge unknown'));
       pending.append(row, el('small', `Pending only — not committed, never displaces complete or verified evidence · evidence: ${o.evidenceKind}`));
     }
   }
   const box = document.getElementById('changes'); box.replaceChildren();
-  if (!state.changes.length) box.append(el('p', state.coverage === 'complete'
-    ? 'No changes against the previous complete scan.'
-    : `Latest scan was ${state.coverage}: previous evidence and last-success time are retained, nothing was revoked.`));
-  for (const c of state.changes) box.append(el('p', describe(c)));
+  for (const p of partitions) {
+    box.append(el('p', `${p.sourceId} · ${p.coverageId} · ${provenanceLabel(p)}:`));
+    if (p.coverage !== 'complete')
+      box.append(el('p', `Latest scan was ${p.coverage}: previous evidence and last-success time are retained, nothing was revoked.`));
+    else if (!p.changes.length)
+      box.append(el('p', 'No changes against the previous complete scan.'));
+    for (const c of p.changes) box.append(el('p', describe(p, c)));
+  }
 }
 function importSnapshot(text) {
   const err = document.getElementById('error'); err.textContent = '';
   let parsed;
   try { parsed = JSON.parse(text); } catch { err.textContent = 'Not valid JSON — nothing was imported.'; return; }
   try {
-    const before = state.baseline?.observations ?? [];
-    const sameCoverage = !!(state.baseline && parsed.sourceId === state.baseline.sourceId &&
-      parsed.evidenceKind === state.baseline.evidenceKind && parsed.coverageId === state.baseline.coverageId);
-    const next = reconcile(sameCoverage ? state.baseline : null, parsed);
-    if (next.coverage === 'complete') {
-      const seen = new Set(next.baseline.observations.map(keyOf));
-      const kept = historical.filter(h => !(h.sourceId === parsed.sourceId && h.coverageId === parsed.coverageId && seen.has(keyOf(h.o))));
-      const known = new Set(kept.map(h => `${h.sourceId}|${h.coverageId}|${keyOf(h.o)}`));
-      if (sameCoverage) for (const o of before) {
-        const id = `${parsed.sourceId}|${parsed.coverageId}|${keyOf(o)}`;
-        if (!seen.has(keyOf(o)) && !known.has(id)) { kept.push({o, sourceId: parsed.sourceId, coverageId: parsed.coverageId}); known.add(id); }
-      }
-      historical = kept;
-      baselineUnverified = true; // paste/file import: provenance is unverified regardless of claimed evidenceKind
-    }
-    if (next.coverage === 'partial')
-      pendingReports.set(partitionOf(parsed), {sourceId: parsed.sourceId, coverageId: parsed.coverageId, observedAt: parsed.collectedAt, observations: next.uncommittedObservations});
-    else if (next.coverage === 'complete')
-      pendingReports.delete(partitionOf(parsed));
-    // coverage 'error': keep the last pending report untouched
-    state = {...next, _before: before};
-    render(sameCoverage ? '' : 'new source/coverage — separate baseline');
-  } catch {
-    err.textContent = 'Snapshot rejected by strict validation — nothing was imported, previous evidence retained.';
+    ingest(parsed); // manual import only: provenance never comes from the JSON itself
+    render();
+  } catch (e) {
+    err.textContent = `Snapshot rejected (${e.message}) — nothing was imported, previous evidence retained.`;
   }
 }
 document.getElementById('importBtn').addEventListener('click', () => importSnapshot(document.getElementById('paste').value));

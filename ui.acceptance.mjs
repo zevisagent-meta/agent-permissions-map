@@ -13,11 +13,12 @@ let server,browser,base;
 const t0='2026-12-23T00:00:00.000Z';
 const t1='2026-12-24T12:00:00.000Z';
 const t2='2026-12-25T12:00:00.000Z';
+const t3='2026-12-26T12:00:00.000Z';
 const row=(overrides={})=>({agentId:'agent-alpha',provider:'gmail',resourceType:'mailbox',resourceId:'main-mail',capability:'read',scope:'selected',sensitivity:'sensitive',destination:'internal',evidenceKind:'provider',observedAt:t1,expiresAt:null,status:'granted',sourceId:'demo-source',...overrides});
 const snapshot=(observations=[],overrides={})=>({schemaVersion:1,sourceId:'demo-source',evidenceKind:'provider',coverageId:'demo-v1',collectedAt:t1,state:'complete',observations,...overrides});
 before(async()=>{
   server=createServer(async(req,res)=>{
-    const files={'/':'index.html','/core.mjs':'core.mjs'};
+    const files={'/':'index.html','/core.mjs':'core.mjs','/evidence-ledger.mjs':'evidence-ledger.mjs'};
     const file=files[req.url]; if(!file){res.writeHead(404);res.end();return;}
     try{const data=await readFile(join(dir,file));res.writeHead(200,{'content-type':file.endsWith('.html')?'text/html; charset=utf-8':'text/javascript; charset=utf-8','cache-control':'no-store','content-security-policy':"default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; connect-src 'none'; img-src 'self' data:"});res.end(data);}catch{res.writeHead(500);res.end();}
   });
@@ -52,7 +53,7 @@ test('D: failed and partial scan preserve prior rows and last success',()=>withP
  await importSnapshot(p,snapshot([],{state:'error'}));let text=await body(p);
  assert.ok(text.includes('Last success: '+t0));assert.match(text,/Coverage: error/);assert.match(text,/previous evidence and last-success time are retained/);assert.match(text,/agent-beta/);
  await importSnapshot(p,snapshot([row({resourceId:'partial-only',observedAt:t2})],{state:'partial',collectedAt:t2}));text=await body(p);
- assert.match(text,/Coverage: partial/);assert.ok(text.includes('Last success: '+t0));assert.ok(text.includes('agent-beta'));assert.ok(!text.includes('partial-only'));
+ assert.match(text,/Coverage: partial/);assert.ok(text.includes('Last success: '+t0));assert.ok(text.includes('agent-beta'));assert.ok(!(await p.locator('#grid').innerText()).includes('partial-only'));assert.match(await p.locator('#pending').innerText(),/partial-only/);
 }));
 test('E: complete empty differs from failure and preserves not-observed history',()=>withPage(async p=>{
  await importSnapshot(p,snapshot([]));const text=await body(p);
@@ -87,4 +88,25 @@ test('K: pasted JSON cannot self-assert provider-verified evidence',()=>withPage
  assert.equal(await card.count(),1);
  // A paste carries data, not proof of source authentication.
  assert.match(await card.innerText(),/unverified import|claimed provider|not independently verified|manual import/i);
+}));
+
+test('M: multi-source errors keep each source baseline and last success separate',()=>withPage(async p=>{
+ await importSnapshot(p,snapshot([row({agentId:'agent-a',resourceId:'record-a',sourceId:'source-a'})],{sourceId:'source-a',coverageId:'coverage-a',collectedAt:t1}));
+ await importSnapshot(p,snapshot([],{sourceId:'source-b',coverageId:'coverage-b',state:'error',collectedAt:t2}));
+ await importSnapshot(p,snapshot([],{sourceId:'source-a',coverageId:'coverage-a',state:'error',collectedAt:t3}));
+ const text=await body(p);
+ assert.match(text,/record-a/);
+ assert.match(text,new RegExp('source-a[^\\n]*Last success: '+t1+'[^\\n]*Coverage: error'));
+ assert.doesNotMatch(text,/source-a[^\n]*Last success: never/);
+ assert.match(text,/source-b[^\n]*Last success: never/);
+}));
+test('N: stale complete snapshot cannot clear pending or error state',()=>withPage(async p=>{
+ await importSnapshot(p,snapshot([row({resourceId:'partial-only'})],{state:'partial',collectedAt:t1}));
+ await importSnapshot(p,snapshot([],{state:'error',collectedAt:t3}));
+ await importSnapshot(p,snapshot([],{state:'complete',collectedAt:t2}));
+ assert.match(await p.locator('#error').innerText(),/Non-monotonic attempt/);
+ assert.match(await p.locator('#pending').innerText(),/partial-only/);
+ const text=await body(p);
+ assert.match(text,new RegExp('demo-source[^\\n]*Last attempt: '+t3+'[^\\n]*Last success: '+t0+'[^\\n]*Coverage: error'));
+ assert.doesNotMatch(text,/Complete scan with zero observations/);
 }));
