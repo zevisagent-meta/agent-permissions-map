@@ -1,0 +1,10 @@
+{
+  "fictional": true,
+  "appAlias": "demo-paper-orchard",
+  "sourceAlias": "demo-installation-a",
+  "coverageAlias": "demo-sample-boundary-a",
+  "collectedAt": "2026-12-23T00:00:00Z",
+  "selection": "selected",
+  "result": "provided",
+  "declarations": {"contents": "read", "issues": "write", "metadata": "unknown"}
+}

@@ -1,0 +1,31 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { parseInstallationFixture } from './synthetic-installation-fixture.mjs';
+
+const text = readFileSync(new URL('./synthetic-installation-fixture.json', import.meta.url), 'utf8');
+const input = JSON.parse(text);
+const project = patch => parseInstallationFixture(JSON.stringify({ ...input, ...patch }));
+const snapshot = parseInstallationFixture(text);
+const key = row => JSON.stringify([row.agentId,row.provider,row.resourceType,row.resourceId,row.capability]);
+
+assert.equal(snapshot.schemaVersion, 1);
+assert.equal(snapshot.state, 'partial');
+assert.equal(snapshot.evidenceKind, 'self_report');
+assert.equal(snapshot.collectedAt, '2026-12-23T00:00:00.000Z');
+assert.deepEqual(snapshot.observations.map(row => row.capability), ['read','write','unknown']);
+assert.ok(snapshot.observations.every(row => row.status === 'unknown' && row.evidenceKind === 'self_report' && row.sourceId === snapshot.sourceId && row.expiresAt === null));
+assert.equal(snapshot.coverageId, input.coverageAlias);
+assert.equal(key(project({ selection: 'all' }).observations[0]), key(snapshot.observations[0]));
+assert.equal(project({ selection: 'all' }).observations[0].scope, 'all');
+assert.equal(project({ selection: 'unknown' }).observations[0].scope, 'unknown');
+assert.deepEqual(project({ result: 'failed', declarations: {} }), { ...snapshot, state: 'error', observations: [] });
+assert.throws(() => project({ result: 'failed' }), /no declarations/);
+assert.throws(() => project({ fictional: false }), /fictional fixture shape/);
+assert.throws(() => project({ appAlias: '123456' }), /demo aliases/);
+assert.throws(() => project({ scope: 'unexpected' }), /fictional fixture shape/);
+assert.throws(() => project({ collectedAt: '2026-02-30T00:00:00Z' }), /UTC collection/);
+assert.throws(() => project({ collectedAt: '2026-12-23T01:00:00+01:00' }), /UTC collection/);
+assert.throws(() => project({ declarations: { ...input.declarations, issues: 'unsupported' } }), /declaration fields/);
+assert.throws(() => parseInstallationFixture('{'), /Invalid fictional fixture JSON/);
+assert.throws(() => parseInstallationFixture(' '.repeat(6001)), /6,000/);
+console.log('20 synthetic installation fixture assertions passed.');
