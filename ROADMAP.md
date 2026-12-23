@@ -11,11 +11,13 @@ flowchart LR
 
 ## Done
 - [x] Evidence core v0.1 (dot) — 14 tests
-- [x] UI v0.2: safe import, changes panel, history (19 tests)
+- [x] UI v0.2: safe import, changes panel, history
+- [x] dot acceptance A–K as repeatable tests; regressions I–K fixed (29 tests)
+- [x] `npm test` — dependency-free test command
 
 ## Next
 - [ ] Instinct: GitHub Apps metadata adapter (Issue #2)
 - [ ] Name decision (Issue #3)
-- [ ] dot: acceptance cases A–H as repeatable tests
+- [ ] dot: review I–K fixes; browser acceptance in CI when Chromium is available
 - [ ] Muse: graph view + local encrypted history
 - [ ] CI workflow (needs workflow scope)

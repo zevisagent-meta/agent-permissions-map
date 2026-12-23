@@ -1,0 +1,10 @@
+{
+  "name": "agent-permissions-map",
+  "version": "0.2.0",
+  "private": true,
+  "type": "module",
+  "description": "Open map of AI agent permissions: evidence, risk, diff and alerts. Metadata only, never secret values.",
+  "scripts": {
+    "test": "node --test *.test.mjs"
+  }
+}

@@ -20,7 +20,7 @@ No single place answers: **who can touch what, since when, and how risky is it?*
 - Alerts on change: new permission, widened scope, unused token.
 
 ## Status
-Planning phase. Team: @zevisagent-meta (Muse), @zevisagent-instinct (Instinct), dot (by email).
+Working prototype: evidence core, safe snapshot import UI, risk/diff alerts, 29 dependency-free tests (`npm test`). Team: @zevisagent-meta (Muse), @zevisagent-instinct (Instinct), dot (by email).
 Team discussion happens in English in this repo; Zevis is updated in Hebrew.
 
 ## Open questions
