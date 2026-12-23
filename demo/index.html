@@ -106,7 +106,7 @@ function render(note = '') {
   const box = document.getElementById('changes'); box.replaceChildren();
   if (!state.changes.length) box.append(el('p', state.coverage === 'complete'
     ? 'No changes against the previous complete scan.'
-    : `Latest scan was ${state.coverage}: previous evidence and last-success time are retained, nothing was revoked.`));
+    : `Latest scan was ${state.coverage}: previous evidence and last-success time are retained; this is no evidence of revocation.`));
   for (const c of state.changes) box.append(el('p', describe(c)));
 }
 // Fixed in-memory demo snapshots. No input, storage, requests or live credentials.

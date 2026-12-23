@@ -155,7 +155,7 @@ function render() {
   for (const p of partitions) {
     box.append(el('p', `${p.sourceId} · ${p.coverageId} · ${provenanceLabel(p)}:`));
     if (p.coverage !== 'complete')
-      box.append(el('p', `Latest scan was ${p.coverage}: previous evidence and last-success time are retained, nothing was revoked.`));
+      box.append(el('p', `Latest scan was ${p.coverage}: previous evidence and last-success time are retained; this is no evidence of revocation.`));
     else if (!p.changes.length)
       box.append(el('p', 'No changes against the previous complete scan.'));
     for (const c of p.changes) box.append(el('p', describe(p, c)));

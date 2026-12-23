@@ -36,7 +36,7 @@ test('widen increases exactly one scope and retains all agents',()=>{
 test('failed refresh retains widened grant and previous success timestamp',()=>{
  const a=app();a.click('widen');a.click('fail');assert.match(a.text('meta'),new RegExp('Last attempt: '+failed));
  assert.match(a.text('meta'),new RegExp('Last success: '+widened));assert.match(a.text('meta'),/Coverage: error/);
- assert.match(a.text('changes'),/previous evidence and last-success time are retained/);
+ assert.match(a.text('changes'),/previous evidence and last-success time are retained; this is no evidence of revocation/);assert.doesNotMatch(a.text('changes'),/nothing was revoked/);
  assert.match(a.text('grid'),/github · write repo-demo \(all\)/);assert.match(a.text('grid'),/agent-beta/);assert.match(a.text('grid'),/stale/);
 });
 test('failure from initial and reset are repeatable',()=>{
