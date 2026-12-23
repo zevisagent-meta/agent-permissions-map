@@ -34,9 +34,14 @@ export function ingestSnapshot(ledger,input,{ingestion='manual_import'}={}) {
     type:ingestion==='manual_import'&&c.type==='provider_reported_revoked'?'claimed_revocation':c.type,
     provenance:ingestion,
   }));
+  // Retain the last incomplete report separately across failed refreshes.
+  // It is never a committed baseline, never proof of effective authorization.
+  const pendingReport = s.state==='complete' ? null :
+    s.state==='partial' ? {observedAt:s.collectedAt,observations:s.observations} :
+    previous?.pendingReport??null;
   const partition={
     id,ingestion,sourceId:s.sourceId,coverageId:s.coverageId,evidenceKind:s.evidenceKind,
-    ...result,changes,history,
+    ...result,changes,history,pendingReport,
   };
   const partitions=ledger.partitions.filter(p=>p.id!==id);
   return {version:1,partitions:[...structuredClone(partitions),structuredClone(partition)]};
@@ -55,7 +60,13 @@ export function projectLedger(ledger,now) {
         reasons:verified?claimedRisk.reasons:['Unverified import — reported metadata is not evidence of effective access'],
       };
     });
-    return {...structuredClone(p),verified,observations};
+    const pendingObservations=(p.pendingReport?.observations??[]).map(o=>{
+      const claimed=assess(o,now);
+      return {...o,provenance:p.ingestion,effectiveStatus:'unknown',
+        effectiveRisk:'unknown',claimedRisk:claimed.severity,freshness:claimed.freshness,
+        reasons:['Incomplete report — not committed or evidence of effective access']};
+    });
+    return {...structuredClone(p),verified,observations,pendingObservations};
   });
   const verified=partitions.filter(p=>p.verified).flatMap(p=>p.baseline?.observations??[]);
   return {partitions,verifiedPotentialCombinations:detectCombinations(verified)};

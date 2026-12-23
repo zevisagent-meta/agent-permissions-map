@@ -1,9 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {readFileSync} from 'node:fs';
+import {readFileSync,existsSync} from 'node:fs';
 import vm from 'node:vm';
 import * as core from './core.mjs';
-const html=readFileSync(new URL('./demo/index.html',import.meta.url),'utf8');
+const pageURL=new URL('./demo/index.html',import.meta.url);
+const html=readFileSync(pageURL,'utf8');
 const script=html.match(/<script type="module">([\s\S]*?)<\/script>/)[1].replace(/^\s*import\s+[^;]+;/,'');
 class Node {
  constructor(){this.children=[];this._text='';this.listeners={};this.disabled=false;}
@@ -44,3 +45,9 @@ test('failure from initial and reset are repeatable',()=>{
  assert.equal(a.disabled('widen'),false);assert.equal(a.disabled('fail'),false);a.click('widen');assert.match(a.text('changes'),/Scope widened/);
 });
 
+
+test('demo module import resolves relative to the actual deployed page',()=>{
+ const source=html.match(/<script type="module">[\s\S]*?from ['"]([^'"]+)['"]/)[1];
+ assert.equal(source,'../core.mjs');
+ assert.ok(existsSync(new URL(source,pageURL)));
+});
