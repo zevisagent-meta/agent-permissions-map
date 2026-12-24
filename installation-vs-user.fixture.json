@@ -1,0 +1,304 @@
+{
+  "fictional": true,
+  "scenarios": [
+    {
+      "fictional": true,
+      "name": "installation-write-user-read",
+      "installation": {
+        "appAlias": "demo-paper-orchard",
+        "sourceAlias": "demo-install-source-a",
+        "coverageAlias": "demo-install-coverage-a",
+        "collectedAt": "2026-12-24T20:00:00Z",
+        "pages": {
+          "expected": 1,
+          "received": 1
+        },
+        "permissions": {
+          "contents": "write"
+        },
+        "repositories": [
+          "demo-repo-orchard"
+        ]
+      },
+      "user": {
+        "userAlias": "demo-user-maple",
+        "sourceAlias": "demo-user-source-a",
+        "coverageAlias": "demo-user-coverage-a",
+        "collectedAt": "2026-12-24T20:01:00Z",
+        "pages": {
+          "expected": 1,
+          "received": 1
+        },
+        "repositories": [
+          {
+            "alias": "demo-repo-orchard",
+            "access": "read"
+          }
+        ]
+      }
+    },
+    {
+      "fictional": true,
+      "name": "installation-only-no-delegated-view",
+      "installation": {
+        "appAlias": "demo-paper-orchard",
+        "sourceAlias": "demo-install-source-a",
+        "coverageAlias": "demo-install-coverage-a",
+        "collectedAt": "2026-12-24T20:00:00Z",
+        "pages": {
+          "expected": 1,
+          "received": 1
+        },
+        "permissions": {
+          "contents": "write"
+        },
+        "repositories": [
+          "demo-repo-orchard"
+        ]
+      },
+      "user": {
+        "userAlias": "demo-user-maple",
+        "sourceAlias": "demo-user-source-a",
+        "coverageAlias": "demo-user-coverage-a",
+        "collectedAt": "2026-12-24T20:01:00Z",
+        "pages": {
+          "expected": 1,
+          "received": 1
+        },
+        "repositories": []
+      }
+    },
+    {
+      "fictional": true,
+      "name": "user-access-unknown",
+      "installation": {
+        "appAlias": "demo-paper-orchard",
+        "sourceAlias": "demo-install-source-a",
+        "coverageAlias": "demo-install-coverage-a",
+        "collectedAt": "2026-12-24T20:00:00Z",
+        "pages": {
+          "expected": 1,
+          "received": 1
+        },
+        "permissions": {
+          "contents": "write"
+        },
+        "repositories": [
+          "demo-repo-orchard"
+        ]
+      },
+      "user": {
+        "userAlias": "demo-user-maple",
+        "sourceAlias": "demo-user-source-a",
+        "coverageAlias": "demo-user-coverage-a",
+        "collectedAt": "2026-12-24T20:01:00Z",
+        "pages": {
+          "expected": 1,
+          "received": 1
+        },
+        "repositories": [
+          {
+            "alias": "demo-repo-orchard",
+            "access": "unknown"
+          }
+        ]
+      }
+    },
+    {
+      "fictional": true,
+      "name": "overlapping-repositories",
+      "installation": {
+        "appAlias": "demo-paper-orchard",
+        "sourceAlias": "demo-install-source-a",
+        "coverageAlias": "demo-install-coverage-a",
+        "collectedAt": "2026-12-24T20:10:00Z",
+        "pages": {
+          "expected": 1,
+          "received": 1
+        },
+        "permissions": {
+          "contents": "write"
+        },
+        "repositories": [
+          "demo-repo-orchard",
+          "demo-repo-meadow"
+        ]
+      },
+      "user": {
+        "userAlias": "demo-user-maple",
+        "sourceAlias": "demo-user-source-a",
+        "coverageAlias": "demo-user-coverage-a",
+        "collectedAt": "2026-12-24T20:11:00Z",
+        "pages": {
+          "expected": 1,
+          "received": 1
+        },
+        "repositories": [
+          {
+            "alias": "demo-repo-orchard",
+            "access": "read"
+          },
+          {
+            "alias": "demo-repo-canopy",
+            "access": "admin"
+          }
+        ]
+      }
+    },
+    {
+      "fictional": true,
+      "name": "overlapping-repositories-new-coverage",
+      "installation": {
+        "appAlias": "demo-paper-orchard",
+        "sourceAlias": "demo-install-source-a",
+        "coverageAlias": "demo-install-coverage-a",
+        "collectedAt": "2026-12-24T20:11:30Z",
+        "pages": {
+          "expected": 1,
+          "received": 1
+        },
+        "permissions": {
+          "contents": "write"
+        },
+        "repositories": [
+          "demo-repo-orchard",
+          "demo-repo-meadow"
+        ]
+      },
+      "user": {
+        "userAlias": "demo-user-maple",
+        "sourceAlias": "demo-user-source-a",
+        "coverageAlias": "demo-user-coverage-b",
+        "collectedAt": "2026-12-24T20:12:00Z",
+        "pages": {
+          "expected": 1,
+          "received": 1
+        },
+        "repositories": [
+          {
+            "alias": "demo-repo-orchard",
+            "access": "read"
+          }
+        ]
+      }
+    },
+    {
+      "fictional": true,
+      "name": "pagination-first-page-only",
+      "installation": {
+        "appAlias": "demo-paper-orchard",
+        "sourceAlias": "demo-install-source-a",
+        "coverageAlias": "demo-install-coverage-a",
+        "collectedAt": "2026-12-24T20:12:30Z",
+        "pages": {
+          "expected": 1,
+          "received": 1
+        },
+        "permissions": {
+          "contents": "write"
+        },
+        "repositories": [
+          "demo-repo-orchard",
+          "demo-repo-meadow"
+        ]
+      },
+      "user": {
+        "userAlias": "demo-user-maple",
+        "sourceAlias": "demo-user-source-a",
+        "coverageAlias": "demo-user-coverage-a",
+        "collectedAt": "2026-12-24T20:13:00Z",
+        "pages": {
+          "expected": 2,
+          "received": 1
+        },
+        "repositories": [
+          {
+            "alias": "demo-repo-orchard",
+            "access": "read"
+          },
+          {
+            "alias": "demo-repo-ridge",
+            "access": "read"
+          }
+        ]
+      }
+    },
+    {
+      "fictional": true,
+      "name": "pagination-no-usable-page",
+      "installation": {
+        "appAlias": "demo-paper-orchard",
+        "sourceAlias": "demo-install-source-a",
+        "coverageAlias": "demo-install-coverage-a",
+        "collectedAt": "2026-12-24T20:13:30Z",
+        "pages": {
+          "expected": 1,
+          "received": 1
+        },
+        "permissions": {
+          "contents": "write"
+        },
+        "repositories": [
+          "demo-repo-orchard",
+          "demo-repo-meadow"
+        ]
+      },
+      "user": {
+        "userAlias": "demo-user-maple",
+        "sourceAlias": "demo-user-source-a",
+        "coverageAlias": "demo-user-coverage-a",
+        "collectedAt": "2026-12-24T20:14:00Z",
+        "pages": {
+          "expected": 2,
+          "received": 0
+        },
+        "repositories": []
+      }
+    },
+    {
+      "fictional": true,
+      "name": "pagination-complete",
+      "installation": {
+        "appAlias": "demo-paper-orchard",
+        "sourceAlias": "demo-install-source-a",
+        "coverageAlias": "demo-install-coverage-a",
+        "collectedAt": "2026-12-24T20:15:00Z",
+        "pages": {
+          "expected": 1,
+          "received": 1
+        },
+        "permissions": {
+          "contents": "write"
+        },
+        "repositories": [
+          "demo-repo-orchard",
+          "demo-repo-meadow"
+        ]
+      },
+      "user": {
+        "userAlias": "demo-user-maple",
+        "sourceAlias": "demo-user-source-a",
+        "coverageAlias": "demo-user-coverage-a",
+        "collectedAt": "2026-12-24T20:15:30Z",
+        "pages": {
+          "expected": 2,
+          "received": 2
+        },
+        "repositories": [
+          {
+            "alias": "demo-repo-orchard",
+            "access": "read"
+          },
+          {
+            "alias": "demo-repo-canopy",
+            "access": "admin"
+          },
+          {
+            "alias": "demo-repo-ridge",
+            "access": "read"
+          }
+        ]
+      }
+    }
+  ]
+}
