@@ -68,7 +68,8 @@ function parseSide(side, name) {
   });
   const unique = new Set(repositories.map(entry => entry.alias));
   if (unique.size !== repositories.length) throw new Error('Duplicate repository alias.');
-  return {name, sourceAlias: side.sourceAlias, coverageAlias: side.coverageAlias, collectedAt, pages: pages(side.pages), repositories};
+  const subjectAlias = name === 'installation' ? side.appAlias : side.userAlias;
+  return {name, subjectAlias, sourceAlias: side.sourceAlias, coverageAlias: side.coverageAlias, collectedAt, pages: pages(side.pages), repositories};
 }
 
 export function parseScenario(input) {
@@ -95,11 +96,11 @@ const observation = (side, repo) => {
     scope: 'selected',
     sensitivity: 'unknown',
     destination: 'unknown',
-    evidenceKind: 'provider',
+    // Both sides are hand-authored claims, so neither is verified access and neither carries 'granted'.
+    evidenceKind: 'self_report',
     observedAt: side.collectedAt,
     expiresAt: null,
-    // An installation setting is not a grant to a person. It never carries 'granted'.
-    status: installation ? 'unknown' : repo.access === 'unknown' ? 'unknown' : 'granted',
+    status: 'unknown',
   };
 };
 
@@ -108,13 +109,15 @@ const observation = (side, repo) => {
 export function toSnapshots(scenario) {
   const build = side => {
     const state = stateOf(side.pages);
-    const agentId = side.name === 'installation' ? scenario.installation.appAlias : scenario.user.userAlias;
+    // The acting agent is the app on both sides; the person is the subject, and the subject
+    // identity is bound to the coverage alias because snapshot v1 has no subject field.
+    const agentId = scenario.installation.subjectAlias;
     const observations = state === 'error' ? [] : side.repositories.map(repo => ({agentId, ...observation(side, repo)}));
     return {
       schemaVersion: 1,
       sourceId: side.sourceAlias,
       coverageId: side.coverageAlias,
-      evidenceKind: 'provider',
+      evidenceKind: 'self_report',
       collectedAt: side.collectedAt,
       state,
       observations,
@@ -138,9 +141,10 @@ export function applyAttempt(state, scenarioInput) {
     const side = scenario[name];
     let record = findRecord(next, name, side.coverageAlias);
     if (record && record.sourceAlias !== side.sourceAlias) throw new Error('Coverage alias reused with a different source alias.');
+    if (record && record.subjectAlias !== side.subjectAlias) throw new Error('Subject change requires a new coverage identity.');
     if (record && Date.parse(side.collectedAt) <= Date.parse(record.lastAttemptAt)) throw new Error('Non-monotonic attempt.');
     if (!record) {
-      record = {coverageAlias: side.coverageAlias, sourceAlias: side.sourceAlias, state: null, lastAttemptAt: null, lastCompleteAt: null, baseline: [], pending: [], retained: []};
+      record = {coverageAlias: side.coverageAlias, sourceAlias: side.sourceAlias, subjectAlias: side.subjectAlias, state: null, lastAttemptAt: null, lastCompleteAt: null, baseline: [], pending: [], retained: []};
       next.sides[name].push(record);
     }
     record.lastAttemptAt = side.collectedAt;
@@ -182,16 +186,29 @@ export function projectAccess(state) {
     ...installation.keys(), ...user.keys(), ...installationPending.keys(), ...userPending.keys(), ...retained,
   ])].sort();
 
+  // A side with no complete view yet cannot establish that anything is absent from it.
+  const installationSettled = installationRecord.lastCompleteAt !== null;
+  const userSettled = userRecord.lastCompleteAt !== null;
+
   const rows = repos.map(repoAlias => {
     const installed = installation.get(repoAlias) ?? null;
     const delegated = user.get(repoAlias) ?? null;
     const pendingOnly = !installed && !delegated && (installationPending.has(repoAlias) || userPending.has(repoAlias));
     const notObserved = retained.has(repoAlias) && !installed && !delegated;
+    const unSettledSide = installed && !delegated && !userSettled ? 'user' : delegated && !installed && !installationSettled ? 'installation' : null;
     let effective;
     let presence;
     if (pendingOnly) {
       presence = 'pending_attempt';
       effective = {capability: 'unknown', reason: 'incomplete attempt — not committed, not evidence of access'};
+    } else if (unSettledSide) {
+      presence = 'pending_attempt';
+      effective = {
+        capability: 'unknown',
+        reason: unSettledSide === 'user'
+          ? 'the delegated view has no complete attempt yet — its absence here is not evidence the user lacks access'
+          : 'the installation view has no complete attempt yet — its absence here is not evidence the app is missing',
+      };
     } else if (notObserved) {
       presence = 'not_observed_retained';
       effective = {capability: 'unknown', reason: 'not observed in the latest complete view — last-known value retained, not proof of revocation'};
@@ -216,6 +233,7 @@ export function projectAccess(state) {
       user: {label: LABELS.user, capability: delegated?.capability ?? 'unknown', evidence: delegated ? 'last_complete' : 'none'},
       effective,
       presence,
+      verified: false,
     };
   });
 
@@ -223,6 +241,9 @@ export function projectAccess(state) {
   const coverageChanged = userRecords.length > 1;
   return {
     labels: {...LABELS},
+    verified: false,
+    evidence: 'self_report',
+    subjects: {installation: installationRecord.subjectAlias, user: userRecord.subjectAlias},
     coverage: {
       installation: {coverageAlias: installationRecord.coverageAlias, state: installationRecord.state, lastCompleteAt: installationRecord.lastCompleteAt},
       user: {coverageAlias: userRecord.coverageAlias, state: userRecord.state, lastCompleteAt: userRecord.lastCompleteAt},

@@ -36,26 +36,55 @@ test('fixture is declared fictional and every scenario parses', () => {
   }
 });
 
-test('emitted snapshots match the documented v1 shape without carrying a grant', () => {
-  const { installation, user } = toSnapshots(parseScenario(scenario('installation-write-user-read')));
-  for (const snapshot of [installation, user]) {
-    assert.deepEqual(Object.keys(snapshot).sort(), [...snapshotFields].sort());
-    assert.equal(snapshot.schemaVersion, 1);
-    assert.equal(snapshot.evidenceKind, 'provider');
-    assert.ok(['complete', 'partial', 'error'].includes(snapshot.state));
-    assert.notEqual(snapshot.sourceId, snapshot.coverageId);
-    for (const row of snapshot.observations) {
-      assert.deepEqual(Object.keys(row).sort(), [...observationFields].sort());
-      assert.equal(row.sourceId, snapshot.sourceId);
-      assert.equal(row.evidenceKind, snapshot.evidenceKind);
-      assert.equal(row.observedAt, snapshot.collectedAt);
-      assert.equal(row.expiresAt, null);
+test('every emitted snapshot satisfies the documented v1 contract by value, not only by key', () => {
+  const alias = /^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,79}$/;
+  const instant = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{3})?Z$/;
+  const enums = {
+    evidenceKind: ['provider', 'local', 'self_report', 'manual'],
+    state: ['complete', 'partial', 'error'],
+    capability: ['read', 'write', 'send', 'delete', 'admin', 'unknown'],
+    scope: ['selected', 'all', 'unknown'],
+    sensitivity: ['public', 'internal', 'sensitive', 'unknown'],
+    destination: ['internal', 'external', 'unknown'],
+    status: ['granted', 'revoked', 'unknown'],
+  };
+  let checked = 0;
+  for (const entry of fixture.scenarios) {
+    const parsed = parseScenario(entry);
+    const {installation, user} = toSnapshots(parsed);
+    for (const snapshot of [installation, user]) {
+      assert.deepEqual(Object.keys(snapshot).sort(), [...snapshotFields].sort());
+      assert.equal(snapshot.schemaVersion, 1);
+      assert.match(snapshot.sourceId, alias);
+      assert.match(snapshot.coverageId, alias);
+      assert.notEqual(snapshot.sourceId, snapshot.coverageId);
+      assert.ok(enums.evidenceKind.includes(snapshot.evidenceKind));
+      assert.match(snapshot.collectedAt, instant);
+      assert.ok(enums.state.includes(snapshot.state));
+      if (snapshot.state === 'error') assert.equal(snapshot.observations.length, 0);
+      for (const row of snapshot.observations) {
+        checked += 1;
+        assert.deepEqual(Object.keys(row).sort(), [...observationFields].sort());
+        for (const field of ['agentId', 'provider', 'resourceType', 'resourceId', 'sourceId']) {
+          assert.equal(typeof row[field], 'string', field + ' must be a string');
+          assert.match(row[field], alias);
+        }
+        // The acting agent is the app on both sides; a person is never emitted as an agent.
+        assert.equal(row.agentId, parsed.installation.subjectAlias);
+        assert.equal(row.sourceId, snapshot.sourceId);
+        assert.equal(row.evidenceKind, snapshot.evidenceKind);
+        assert.equal(snapshot.evidenceKind, 'self_report');
+        assert.equal(row.status, 'unknown');
+        for (const field of ['capability', 'scope', 'sensitivity', 'destination', 'status']) {
+          assert.ok(enums[field].includes(row[field]), field + ' value ' + row[field]);
+        }
+        assert.match(row.observedAt, instant);
+        assert.ok(Date.parse(row.observedAt) <= Date.parse(snapshot.collectedAt));
+        assert.equal(row.expiresAt, null);
+      }
     }
   }
-  // An installation setting is metadata about the app, never a grant to a person.
-  assert.deepEqual(installation.observations.map(row => row.status), ['unknown']);
-  assert.deepEqual(installation.observations.map(row => row.capability), ['write']);
-  assert.deepEqual(user.observations.map(row => row.status), ['granted']);
+  assert.ok(checked > 20, 'expected to inspect the emitted observations, got ' + checked);
 });
 
 test('case 1: app contents=write, user can read the same repository', () => {
@@ -213,4 +242,36 @@ test('fixtures reject identity reuse, non-monotonic attempts and non-fictional i
     /demo aliases/);
   const state = applyAttempt(newState(), base);
   assert.throws(() => applyAttempt(state, base), /Non-monotonic attempt/);
+});
+
+test('a different subject cannot reuse an existing coverage identity', () => {
+  const base = scenario('installation-write-user-read');
+  const state = applyAttempt(newState(), base);
+  const moved = {
+    ...base,
+    name: 'subject-changed',
+    installation: {...base.installation, collectedAt: '2026-12-24T20:01:30Z'},
+    user: {...base.user, userAlias: 'demo-user-cedar', collectedAt: '2026-12-24T20:02:00Z'},
+  };
+  assert.throws(() => applyAttempt(state, moved), /Subject change requires a new coverage identity/);
+  const withNewCoverage = {...moved, user: {...moved.user, coverageAlias: 'demo-user-coverage-c'}};
+  const projection = projectAccess(applyAttempt(state, withNewCoverage));
+  assert.deepEqual(projection.subjects, {installation: 'demo-paper-orchard', user: 'demo-user-cedar'});
+  assert.equal(projection.verified, false);
+  assert.equal(projection.evidence, 'self_report');
+});
+
+test('an incomplete first delegated view never reads as outside', () => {
+  const base = scenario('installation-write-user-read');
+  const projection = projectAccess(applyAttempt(newState(), {
+    ...base,
+    name: 'first-delegated-view-partial',
+    user: {...base.user, collectedAt: '2026-12-24T20:05:00Z', pages: {expected: 2, received: 1}, repositories: []},
+  }));
+  const orchard = row(projection, 'demo-repo-orchard');
+  assert.equal(orchard.presence, 'pending_attempt');
+  assert.equal(orchard.effective.capability, 'unknown');
+  assert.match(orchard.effective.reason, /no complete attempt yet/);
+  assert.equal(projection.summary.outsideDelegatedView, 0);
+  assert.equal(projection.coverage.user.lastCompleteAt, null);
 });
