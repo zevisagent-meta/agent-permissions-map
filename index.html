@@ -28,6 +28,7 @@ button{background:#6c5ce7;color:#fff;border:0;border-radius:99px;padding:8px 16p
   <textarea id="paste" aria-label="Snapshot JSON" placeholder='{"schemaVersion":1,...}'></textarea>
   <p><button id="importBtn" type="button">Import snapshot</button>
      <input id="file" type="file" accept="application/json,.json" aria-label="Snapshot file"></p>
+  <p id="fileStatus" role="status"></p>
   <p class="err" id="error" role="alert"></p>
 </section>
 <p><small>Zevis AI team: Muse · dot · Instinct 👑 — evidence kinds: provider / local / self-report / manual. UNKNOWN is shown, never hidden. Self-report alone never establishes effective access.</small></p>
@@ -173,8 +174,35 @@ function importSnapshot(text) {
     err.textContent = `Snapshot rejected (${e.message}) — nothing was imported, previous evidence retained.`;
   }
 }
-document.getElementById('importBtn').addEventListener('click', () => importSnapshot(document.getElementById('paste').value));
-document.getElementById('file').addEventListener('change', async e => { const f = e.target.files[0]; if (f) importSnapshot(await f.text()); });
+// Latest explicit import wins while a file is still being read. Completed
+// imports remain in their source partitions; only an in-flight read is superseded.
+let importIntent = 0;
+const fileStatus = document.getElementById('fileStatus');
+document.getElementById('importBtn').addEventListener('click', () => {
+  ++importIntent;
+  fileStatus.textContent = '';
+  importSnapshot(document.getElementById('paste').value);
+});
+document.getElementById('file').addEventListener('change', async e => {
+  const input = e.target, f = input.files[0];
+  if (!f) return; // picker cancelled; do not supersede an existing import
+  input.value = ''; // permit retrying the same file after a read/validation error
+  const intent = ++importIntent;
+  const err = document.getElementById('error');
+  err.textContent = '';
+  fileStatus.textContent = 'Reading snapshot file… Starting another import cancels this pending read.';
+  let contents;
+  try { contents = await f.text(); }
+  catch {
+    if (intent !== importIntent) return;
+    fileStatus.textContent = '';
+    err.textContent = 'Could not read snapshot file — select it again to retry. Previous evidence retained.';
+    return;
+  }
+  if (intent !== importIntent) return;
+  fileStatus.textContent = '';
+  importSnapshot(contents);
+});
 render();
 // Age visible evidence even if no new snapshot arrives. Demo fixtures stay fixed.
 setInterval(() => render(), 60_000);

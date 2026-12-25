@@ -156,3 +156,28 @@ test('R: actual phone demo, 360px touch: widen → fail → reset',()=>withPage(
  assert.match(await meta(),/Coverage: complete/);assert.match(await grid(),/github · write repo-demo \(selected\)/);
  assert.ok(await p.locator('#widen').isEnabled());assert.ok(await p.locator('#fail').isEnabled());
 },{width:360,height:800},'/demo/index.html',true));
+
+test('W-browser: root file input valid, invalid, read error and same-name retry',()=>withPage(async p=>{
+ const input=p.locator('#file');
+ const data=(record,collectedAt)=>JSON.stringify(snapshot([row({resourceId:record,observedAt:collectedAt})],{collectedAt}));
+ const choose=buffer=>input.setInputFiles({name:'fictional.json',mimeType:'application/json',buffer:Buffer.from(buffer)});
+ await choose(data('valid-file',t1));
+ await p.waitForFunction(()=>document.querySelector('#grid').textContent.includes('valid-file'));
+ assert.match(await p.locator('#grid').textContent(),/status: UNKNOWN/);
+ assert.equal(await input.inputValue(),'');
+ const prior=await p.locator('#meta').textContent();
+ await choose('{invalid');await p.waitForFunction(()=>document.querySelector('#error').textContent.includes('Not valid JSON'));
+ assert.equal(await p.locator('#meta').textContent(),prior);
+ assert.equal(await input.inputValue(),'');
+ // Inject one synthetic read failure via the actual input event; no real file/path.
+ await p.evaluate(()=>{const original=File.prototype.text;File.prototype.text=function(){File.prototype.text=original;return Promise.reject(new Error('fictional read failure'));};});
+ await choose(data('retry-file',t2));await p.waitForFunction(()=>document.querySelector('#error').textContent.includes('Could not read snapshot file'));
+ assert.equal(await p.locator('#meta').textContent(),prior);
+ assert.equal(await input.inputValue(),'');
+ await choose(data('retry-file',t2));await p.waitForFunction(()=>document.querySelector('#grid').textContent.includes('retry-file'));
+ assert.equal(await p.locator('#error').textContent(),'');
+ assert.equal(await p.locator('#fileStatus').textContent(),'');
+ assert.equal(await input.inputValue(),'');
+ assert.ok((await sourceLine(p,'demo-source','demo-v1')).includes('Last success: '+t2));
+},{width:390,height:844},'/',true));
+
