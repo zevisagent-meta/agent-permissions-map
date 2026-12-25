@@ -21,10 +21,10 @@ class Node {
 function app(start=t1){
  let time=Date.parse(start),tick;
  class TestDate extends Date {constructor(...args){super(...(args.length?args:[time]));}static now(){return time;}}
- const nodes=new Map(['meta','alerts','grid','pending','changes','paste','importBtn','file','error'].map(id=>[id,new Node(id)]));
+ const nodes=new Map(['meta','alerts','grid','pending','changes','paste','importBtn','file','error','fileStatus'].map(id=>[id,new Node(id)]));
  const document={createElement:tag=>new Node(tag),getElementById:id=>{if(!nodes.has(id))throw Error('Unexpected DOM id '+id);return nodes.get(id)}};
  vm.runInNewContext(script,{...core,...ledger,document,Date:TestDate,setInterval(fn,ms){assert.equal(ms,60_000);tick=fn;}},{timeout:1000});
- return {advance(iso){time=Date.parse(iso);tick();},text:id=>nodes.get(id).textContent,card:agent=>nodes.get('grid').children.find(n=>n.children[0]?.textContent==='🤖 '+agent)?.textContent||'',import(value){nodes.get('paste').value=typeof value==='string'?value:JSON.stringify(value);nodes.get('importBtn').click();}};
+ return {advance(iso){time=Date.parse(iso);tick();},text:id=>nodes.get(id).textContent,card:agent=>nodes.get('grid').children.find(n=>n.children[0]?.textContent==='🤖 '+agent)?.textContent||'',import(value){nodes.get('paste').value=typeof value==='string'?value:JSON.stringify(value);nodes.get('importBtn').click();},file(f){const input=nodes.get('file');input.files=f?[f]:[];input.value=f?'fictional.json':'';return input.listeners.change({target:input});},fileValue(){return nodes.get('file').value;}};
 }
 const t0='2026-12-23T00:00:00.000Z',t1='2026-12-24T12:00:00.000Z',t2='2026-12-25T12:00:00.000Z',t3='2026-12-26T12:00:00.000Z';
 const row=(overrides={})=>({agentId:'agent-alpha',provider:'gmail',resourceType:'mailbox',resourceId:'main-mail',capability:'read',scope:'selected',sensitivity:'sensitive',destination:'internal',evidenceKind:'provider',observedAt:t1,expiresAt:null,status:'granted',sourceId:'demo-source',...overrides});
@@ -105,4 +105,25 @@ test('Q: unrelated reported attempt cannot set the viewer clock',()=>{
  a.import(snap([],{sourceId:'source-b',coverageId:'coverage-b',state:'error',collectedAt:t3}));
  assert.match(a.card('agent-a'),/ · fresh · source: source-a/);
  assert.match(a.text('meta'),/source-b[^\n]*Coverage: error/);
+});
+
+test('W: file read failure is visible, no raw error, same-file retry succeeds',async()=>{
+ const a=app(),before=a.text('meta');let fail=true;
+ const f={text:async()=>{if(fail)throw Error('fictional private path');return JSON.stringify(snap([row({resourceId:'file-retry'})]));}};
+ await a.file(f);assert.match(a.text('error'),/could not read/i);assert.doesNotMatch(a.text('error'),/private path/);
+ assert.equal(a.text('meta'),before);assert.equal(a.fileValue(),'');
+ fail=false;await a.file(f);assert.equal(a.text('error'),'');assert.match(a.text('grid'),/file-retry/);assert.equal(a.fileValue(),'');
+});
+test('X: a newer selected file wins even if an earlier read completes last',async()=>{
+ const a=app();let resolve;
+ const pending=a.file({text:()=>new Promise(r=>{resolve=r;})});
+ await a.file({text:async()=>JSON.stringify(snap([row({resourceId:'new-file',observedAt:t2})],{collectedAt:t2}))});
+ resolve(JSON.stringify(snap([row({resourceId:'old-file',observedAt:t3})],{collectedAt:t3})));await pending;
+ assert.match(a.text('grid'),/new-file/);assert.doesNotMatch(a.text('grid'),/old-file/);assert.equal(a.text('error'),'');
+});
+test('Y: paste supersedes pending file, which cannot replace results or error',async()=>{
+ const a=app();let reject;
+ const pending=a.file({text:()=>new Promise((_,r)=>{reject=r;})});
+ a.import(snap([row({resourceId:'paste-wins'})]));reject(Error('fictional read error'));await pending;
+ assert.match(a.text('grid'),/paste-wins/);assert.equal(a.text('error'),'');
 });
