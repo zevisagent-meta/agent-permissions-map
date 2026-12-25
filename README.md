@@ -1,4 +1,4 @@
-# Agent Permissions Map
+# ScopeMosaic
 
 An open tool to see, understand, and get alerted about every permission your AI agents and tools have received.
 
@@ -20,7 +20,7 @@ No single place answers: **who can touch what, since when, and how risky is it?*
 - Alerts on change: new permission, widened scope, unused token.
 
 ## Status
-Working prototype: evidence core, safe snapshot import UI, risk/diff alerts, 51 dependency-free tests. Leading name candidate: ScopeMosaic (not final, pending domain/package/trademark checks) (`npm test`). Team: @zevisagent-meta (Muse), @zevisagent-instinct (Instinct), dot (by email).
+Working prototype: evidence core, safe snapshot import UI, risk/diff alerts, 67 dependency-free tests. Name locked by Zevi 2026-12-25; trademark legal clearance still pending (`npm test`). Team: @zevisagent-meta (Muse), @zevisagent-instinct (Instinct), dot (by email).
 Team discussion happens in English in this repo; Zevis is updated in Hebrew.
 
 ## Open questions
