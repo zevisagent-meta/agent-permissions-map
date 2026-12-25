@@ -66,3 +66,41 @@ test('only verified claims contribute to verified potential combinations',()=>{
  const b=ingestSnapshot(a,snap([row(),send]),trusted);
  assert.equal(projectLedger(b,t0).verifiedPotentialCombinations.length,1);
 });
+
+const hour0='2026-01-01T00:00:00Z',hour2='2026-01-01T02:00:00Z',hour3='2026-01-01T03:00:00Z',hour4='2026-01-01T04:00:00Z';
+function pair({expiresAt=null,readIngestion=trusted,readAt=hour0,sendAt=hour3}={}){
+ let l=ingestSnapshot(newLedger(),snap([row({observedAt:readAt,expiresAt})],{collectedAt:readAt}),readIngestion);
+ return ingestSnapshot(l,snap([row({capability:'send',destination:'external',resourceId:'alias-send',sourceId:'source-send',observedAt:sendAt})],
+   {sourceId:'source-send',coverageId:'send-coverage',collectedAt:sendAt}),trusted);
+}
+test('S: read expired before send; no current combination, retain historical grant',()=>{
+ const l=pair({expiresAt:hour2});
+ const projected=projectLedger(l,hour4);
+ assert.deepEqual(projected.verifiedPotentialCombinations,[]);
+ const p=projected.partitions.find(p=>p.sourceId==='demo-source'),o=p.observations[0];
+ assert.equal(o.status,'granted');assert.equal(o.effectiveStatus,'unknown');assert.equal(o.effectiveRisk,'unknown');assert.equal(o.temporalState,'expired');
+ assert.match(o.reasons.join(' '),/not proof of revocation/);assert.equal(p.lastSuccessfulAt,hour0);
+ assert.equal(p.baseline.observations[0].status,'granted');assert.ok(!p.changes.some(c=>c.type==='provider_reported_revoked'));
+});
+test('T: unexpired overlapping observations across sources still produce critical alert with evidence',()=>{
+ const l=pair(),a=projectLedger(l,hour4).verifiedPotentialCombinations[0];
+ assert.equal(a.severity,'critical');assert.equal(a.needsRecheck,false);
+ assert.deepEqual(a.contributors.map(c=>[c.sourceId,c.coverageId,c.ageMs,c.freshness]),[
+ ['demo-source','coverage-a',4*3600000,'fresh'],['source-send','send-coverage',3600000,'fresh']]);
+ assert.deepEqual(projectLedger(pair({readIngestion:{ingestion:'manual_import'}}),hour4).verifiedPotentialCombinations,[]);
+});
+test('U: unexpired stale evidence qualifies combination as needing recheck, not revoked',()=>{
+ const late='2026-01-02T03:00:00Z',now='2026-01-02T04:00:00Z';
+ const l=pair({sendAt:late}),p=projectLedger(l,now),a=p.verifiedPotentialCombinations[0];
+ assert.equal(a.needsRecheck,true);assert.match(a.evidence,/current overlap not established/);
+ assert.equal(a.contributors[0].freshness,'stale');
+ assert.equal(p.partitions[0].observations[0].effectiveStatus,'unknown');
+ assert.equal(p.partitions[0].observations[0].status,'granted');
+ assert.equal(p.partitions[0].lastSuccessfulAt,hour0);
+});
+test('V: exact expiry boundary and future observation do not support current combination',()=>{
+ const l=pair({expiresAt:hour4});
+ assert.equal(projectLedger(l,hour3).verifiedPotentialCombinations.length,1);
+ assert.deepEqual(projectLedger(l,hour4).verifiedPotentialCombinations,[]);
+ assert.deepEqual(projectLedger(pair(),hour2).verifiedPotentialCombinations,[]);
+});

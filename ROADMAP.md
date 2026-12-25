@@ -19,5 +19,5 @@ flowchart LR
 - [ ] Instinct: GitHub Apps metadata adapter (Issue #2)
 - [ ] Name decision (Issue #3)
 - [ ] dot: review I–K fixes; browser acceptance in CI when Chromium is available
-- [ ] Muse: graph view + local encrypted history
+- [x] Muse: graph data + encrypted local history prototype (vault+graph, tests)
 - [ ] CI workflow (needs workflow scope)

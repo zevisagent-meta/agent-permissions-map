@@ -44,6 +44,6 @@ test('unknown does not equal low risk, confidence and freshness are separate',()
 });
 test('sensitive read + external send is a potential critical combination',()=>{
  const send=obs({provider:'demo-mail',resourceId:'alias-mail',capability:'send',destination:'external'});
- assert.equal(detectCombinations([obs(),send])[0].severity,'critical');
- assert.deepEqual(detectCombinations([obs(),{...send,status:'revoked'}]),[]);
+ assert.equal(detectCombinations([obs(),send],t1)[0].severity,'critical');
+ assert.deepEqual(detectCombinations([obs(),{...send,status:'revoked'}],t1),[]);
 });

@@ -19,7 +19,7 @@ test('UI fits a 360px phone without horizontal overflow (acceptance H)', () => {
 
 test('demo fixtures validate and show the critical combination (acceptance A+B)', () => {
   validateSnapshot(v1); validateSnapshot(v2);
-  const alerts = detectCombinations(v1.observations);
+  const alerts = detectCombinations(v1.observations,v1.collectedAt);
   assert.equal(alerts.length, 1);
   assert.equal(alerts[0].severity, 'critical');
 });

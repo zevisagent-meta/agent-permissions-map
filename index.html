@@ -12,11 +12,11 @@ h1{margin:0}.sub{opacity:.75}.grid{display:grid;grid-template-columns:repeat(aut
 .panel{background:#161a36;border:1px solid #ffffff22;border-radius:14px;padding:14px;margin-top:16px}
 textarea{width:100%;min-height:90px;background:#0b0e20;color:#eef;border:1px solid #ffffff33;border-radius:10px;padding:10px}
 button{background:#6c5ce7;color:#fff;border:0;border-radius:99px;padding:8px 16px;cursor:pointer}
-small{opacity:.7}.err{color:#ff8fa3}.hist{opacity:.75}
+#meta{white-space:pre-line}small{opacity:.7}.err{color:#ff8fa3}.hist{opacity:.75}
 </style></head>
 <body>
 <h1>🗺️ ScopeMosaic</h1>
-<p class="sub">Every permission your AI agents have — with evidence, freshness &amp; alerts. Demo data only, fictional aliases.</p>
+<p class="sub">See permissions your sources can show, with evidence, freshness &amp; alerts. Fictional examples; manual imports are unverified.</p>
 <p><small id="meta"></small></p>
 <div id="alerts"></div>
 <div class="grid" id="grid"></div>
@@ -88,28 +88,29 @@ function rowView(p, o, now) {
   if (!demoRow && !p.verified) return {
     severity: 'unknown',
     main: `${o.provider} · claimed ${o.capability} ${o.resourceId} (${o.scope}) · status: UNKNOWN (claimed ${o.status})`,
-    detail: `claimed capability: ${o.capability}, claimed status: ${o.status}, effective capability/status: UNKNOWN, unverified import — claimed ${o.evidenceKind}, not independently verified · evidence: ${o.evidenceKind} · manual import · ${o.freshness} · source: ${p.sourceId}`,
+    detail: `claimed capability: ${o.capability}, claimed status: ${o.status}, effective capability/status: UNKNOWN, unverified import — claimed ${o.evidenceKind}, not independently verified · evidence: ${o.evidenceKind} · manual import · ${o.freshness}${['expired','future'].includes(o.temporalState)?' ('+o.temporalState+')':''} · source: ${p.sourceId}`,
   };
-  const r = assess(o, now);
+  const r = assess(o, demoRow ? t0 : now);
   const selfReport = o.evidenceKind === 'self_report';
   return {
     severity: selfReport ? 'unknown' : (p.verified ? o.effectiveRisk : o.claimedRisk ?? r.severity),
-    main: `${o.provider} · ${o.capability} ${o.resourceId} (${o.scope})`,
-    detail: `${[...r.reasons, ...(selfReport ? ['self-report only — not independently verified'] : [])].join(', ')} · evidence: ${o.evidenceKind} · ${provenanceLabel(p)} · ${o.freshness} · source: ${p.sourceId}`,
+    main: `${o.provider} · ${o.capability} ${o.resourceId} (${o.scope})${p.verified && o.effectiveStatus==='unknown' ? ' · current status UNKNOWN (last reported '+o.status+')' : ''}`,
+    detail: `${[...r.reasons, ...(selfReport ? ['self-report only — not independently verified'] : [])].join(', ')} · evidence: ${o.evidenceKind} · ${provenanceLabel(p)} · ${r.freshness} · source: ${p.sourceId}`,
   };
 }
-function render() {
-  const now = ledger.partitions.map(p => p.latestAttemptAt).sort().at(-1) ?? t0;
+function render(now = new Date().toISOString()) {
+  // Freshness is evaluated by the viewer clock, never by an imported attempt timestamp.
   const {partitions, verifiedPotentialCombinations} = projectLedger(ledger, now);
   document.getElementById('meta').textContent = partitions.map(p =>
     `${p.sourceId} · ${p.coverageId} · ${provenanceLabel(p)} · Last attempt: ${p.latestAttemptAt} · Last success: ${p.lastSuccessfulAt ?? 'never'} · Coverage: ${p.coverage}`
   ).join('\n');
   const alerts = document.getElementById('alerts'); alerts.replaceChildren();
-  const demoAlerts = partitions.filter(isDemo).flatMap(p => detectCombinations(p.baseline?.observations ?? []));
-  for (const [label, list] of [['Demo fixture', demoAlerts], ['Verified', verifiedPotentialCombinations]])
+  const demoAlerts = partitions.filter(isDemo).flatMap(p => detectCombinations(p.baseline?.observations ?? [], t0));
+  for (const [label, list] of [['Demo fixture', demoAlerts], ['Provider evidence', verifiedPotentialCombinations]])
     for (const a of list) {
       const d = el('div', null, 'alert');
       d.append(el('b', `${label}: 🚨 ${a.agentId}: `), el('span', `${a.reason} — potential combination, not proof of a leak. ${a.evidence}.`));
+      if (label === 'Provider evidence') for (const c of a.contributors) d.append(el('p', `${c.sourceId} · ${c.coverageId ?? 'coverage unknown'} · observed ${c.observedAt} · ${c.freshness} · age ${Math.floor(c.ageMs/3600000)}h`));
       alerts.append(d);
     }
   const grid = document.getElementById('grid'); grid.replaceChildren();
@@ -175,4 +176,6 @@ function importSnapshot(text) {
 document.getElementById('importBtn').addEventListener('click', () => importSnapshot(document.getElementById('paste').value));
 document.getElementById('file').addEventListener('change', async e => { const f = e.target.files[0]; if (f) importSnapshot(await f.text()); });
 render();
+// Age visible evidence even if no new snapshot arrives. Demo fixtures stay fixed.
+setInterval(() => render(), 60_000);
 </script></body></html>

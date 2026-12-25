@@ -18,7 +18,7 @@ const row=(overrides={})=>({agentId:'agent-alpha',provider:'gmail',resourceType:
 const snapshot=(observations=[],overrides={})=>({schemaVersion:1,sourceId:'demo-source',evidenceKind:'provider',coverageId:'demo-v1',collectedAt:t1,state:'complete',observations,...overrides});
 before(async()=>{
   server=createServer(async(req,res)=>{
-    const files={'/':'index.html','/core.mjs':'core.mjs','/evidence-ledger.mjs':'evidence-ledger.mjs'};
+    const files={'/':'index.html','/demo/index.html':'demo/index.html','/core.mjs':'core.mjs','/evidence-ledger.mjs':'evidence-ledger.mjs'};
     const file=files[req.url]; if(!file){res.writeHead(404);res.end();return;}
     try{const data=await readFile(join(dir,file));res.writeHead(200,{'content-type':file.endsWith('.html')?'text/html; charset=utf-8':'text/javascript; charset=utf-8','cache-control':'no-store','content-security-policy':"default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; connect-src 'none'; img-src 'self' data:"});res.end(data);}catch{res.writeHead(500);res.end();}
   });
@@ -27,17 +27,22 @@ before(async()=>{
   browser=await chromium.launch({headless:true,...(process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH}:{}),args:['--no-sandbox','--disable-dev-shm-usage']});
 });
 after(async()=>{await browser?.close();if(server?.listening)await new Promise(resolve=>server.close(resolve));});
-async function withPage(fn,viewport={width:1280,height:800}){
- const ctx=await browser.newContext({viewport});
+async function withPage(fn,viewport={width:1280,height:800},path='/',touch=false){
+ const ctx=await browser.newContext({viewport,...(touch?{isMobile:true,hasTouch:true,deviceScaleFactor:2}:{})});
  const page=await ctx.newPage(),errors=[];
  page.on('pageerror',e=>errors.push(String(e)));
  await page.route('**/*',r=>r.request().url().startsWith(base+'/')?r.continue():r.abort());
  try{
-  await page.goto(base+'/');await page.locator('#grid .card').first().waitFor();
+  await page.goto(base+path);await page.locator('#grid .card').first().waitFor();
   await fn(page);assert.deepEqual(errors,[]);
  }finally{await ctx.close();}
 }
 const body=page=>page.locator('body').innerText();
+async function sourceLine(page,source,coverage){
+ const lines=(await page.locator('#meta').textContent()).split('\n');
+ const line=lines.find(row=>row.startsWith(`${source} · ${coverage} · `));
+ assert.ok(line,`missing ${source} / ${coverage}`);return line;
+}
 async function importSnapshot(page,s){await page.locator('#paste').fill(typeof s==='string'?s:JSON.stringify(s));await page.locator('#importBtn').click();}
 test('A: Complete demo renders fictional agent cards and evidence metadata',()=>withPage(async p=>{
  const text=await body(p);for(const s of ['agent-alpha','agent-beta','agent-gamma','Last attempt: '+t0,'Last success: '+t0,'Coverage: complete','evidence: provider'])assert.ok(text.includes(s),s);
@@ -94,11 +99,11 @@ test('M: multi-source errors keep each source baseline and last success separate
  await importSnapshot(p,snapshot([row({agentId:'agent-a',resourceId:'record-a',sourceId:'source-a'})],{sourceId:'source-a',coverageId:'coverage-a',collectedAt:t1}));
  await importSnapshot(p,snapshot([],{sourceId:'source-b',coverageId:'coverage-b',state:'error',collectedAt:t2}));
  await importSnapshot(p,snapshot([],{sourceId:'source-a',coverageId:'coverage-a',state:'error',collectedAt:t3}));
- const text=await body(p);
- assert.match(text,/record-a/);
- assert.match(text,new RegExp('source-a[^\\n]*Last success: '+t1+'[^\\n]*Coverage: error'));
- assert.doesNotMatch(text,/source-a[^\n]*Last success: never/);
- assert.match(text,/source-b[^\n]*Last success: never/);
+ assert.match(await p.locator('#grid').innerText(),/record-a/);
+ const a=await sourceLine(p,'source-a','coverage-a');
+ assert.ok(a.includes(`Last attempt: ${t3} · Last success: ${t1} · Coverage: error`));
+ const b=await sourceLine(p,'source-b','coverage-b');
+ assert.ok(b.includes(`Last attempt: ${t2} · Last success: never · Coverage: error`));
 }));
 test('N: stale complete snapshot cannot clear pending or error state',()=>withPage(async p=>{
  await importSnapshot(p,snapshot([row({resourceId:'partial-only'})],{state:'partial',collectedAt:t1}));
@@ -106,7 +111,48 @@ test('N: stale complete snapshot cannot clear pending or error state',()=>withPa
  await importSnapshot(p,snapshot([],{state:'complete',collectedAt:t2}));
  assert.match(await p.locator('#error').innerText(),/Non-monotonic attempt/);
  assert.match(await p.locator('#pending').innerText(),/partial-only/);
- const text=await body(p);
- assert.match(text,new RegExp('demo-source[^\\n]*Last attempt: '+t3+'[^\\n]*Last success: '+t0+'[^\\n]*Coverage: error'));
- assert.doesNotMatch(text,/Complete scan with zero observations/);
+ const line=await sourceLine(p,'demo-source','demo-v1');
+ assert.ok(line.includes(`Last attempt: ${t3} · Last success: ${t0} · Coverage: error`));
+ assert.doesNotMatch(await p.locator('#grid').innerText(),/Complete scan with zero observations/);
 }));
+
+
+test('L: partial import stays pending UNKNOWN through failed refresh and clears on complete',()=>withPage(async p=>{
+ await importSnapshot(p,snapshot([row({resourceId:'partial-only'})],{state:'partial'}));
+ assert.match(await p.locator('#pending').textContent(),/status: UNKNOWN/);
+ assert.doesNotMatch(await p.locator('#grid').textContent(),/partial-only/);
+ await importSnapshot(p,snapshot([],{state:'error',collectedAt:t2}));
+ assert.match(await p.locator('#pending').textContent(),/partial-only/);
+ await importSnapshot(p,snapshot([row({observedAt:t3})],{collectedAt:t3}));
+ assert.match(await p.locator('#pending').textContent(),/No incomplete reports pending/);
+}));
+test('O: manual import distinct from fixture',()=>withPage(async p=>{
+ await importSnapshot(p,snapshot([row({agentId:'agent-manual',resourceId:'record-manual',sourceId:'source-manual'})],{sourceId:'source-manual',coverageId:'coverage-manual'}));
+ assert.match(await sourceLine(p,'demo-source','demo-v1'),/demo fixture/);
+ assert.match(await sourceLine(p,'source-manual','coverage-manual'),/manual import \(unverified\)/);
+ const card=p.locator('#grid .card').filter({has:p.getByRole('heading',{name:'🤖 agent-manual',exact:true})});
+ assert.match(await card.innerText(),/status: UNKNOWN/);
+}));
+test('R: actual phone demo, 360px touch: widen → fail → reset',()=>withPage(async p=>{
+ const widened='2026-12-24T00:00:00.000Z',failed='2026-12-25T12:00:00.000Z';
+ const meta=()=>p.locator('#meta').textContent();
+ const grid=()=>p.locator('#grid').textContent();
+ async function check(){
+  assert.ok(await p.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth));
+  assert.match(await p.locator('#pending').textContent(),/docs-demo.*status: UNKNOWN/s);
+  assert.doesNotMatch(await grid(),/docs-demo/);
+  assert.doesNotMatch(await p.locator('#alerts').textContent(),/docs-demo/);
+ }
+ await check();assert.ok((await meta()).includes('Last success: '+t0));
+ await p.locator('#widen').tap();await check();
+ assert.match(await p.locator('#changes').textContent(),/Scope widened.*selected → all/);
+ assert.ok((await meta()).includes('Last success: '+widened));
+ await p.locator('#fail').tap();await check();
+ assert.ok((await meta()).includes('Last attempt: '+failed));
+ assert.ok((await meta()).includes('Last success: '+widened));
+ assert.match(await meta(),/Coverage: error/);assert.match(await grid(),/github · write repo-demo \(all\)/);
+ await p.locator('#reset').tap();await check();
+ assert.ok((await meta()).includes('Last success: '+t0));
+ assert.match(await meta(),/Coverage: complete/);assert.match(await grid(),/github · write repo-demo \(selected\)/);
+ assert.ok(await p.locator('#widen').isEnabled());assert.ok(await p.locator('#fail').isEnabled());
+},{width:360,height:800},'/demo/index.html',true));

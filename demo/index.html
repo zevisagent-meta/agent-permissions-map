@@ -75,7 +75,7 @@ function render(note = '') {
   document.getElementById('meta').textContent =
     `Last attempt: ${state.latestAttemptAt} · Last success: ${state.lastSuccessfulAt ?? 'never'} · Coverage: ${state.coverage}` + (note ? ` · ${note}` : '');
   const alerts = document.getElementById('alerts'); alerts.replaceChildren();
-  for (const a of detectCombinations(baselineUnverified ? [] : (state.baseline?.observations ?? []))) {
+  for (const a of detectCombinations(baselineUnverified ? [] : (state.baseline?.observations ?? []), now)) {
     const d = el('div', null, 'alert');
     d.append(el('b', `🚨 ${a.agentId}: `), el('span', `${a.reason} — potential combination, not proof of a leak. ${a.evidence}.`));
     alerts.append(d);

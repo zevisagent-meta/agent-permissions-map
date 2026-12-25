@@ -53,21 +53,21 @@ export function projectLedger(ledger,now) {
       const claimedRisk=assess(o,now);
       return {
         ...o,provenance:p.ingestion,
-        effectiveStatus:verified?o.status:'unknown',
-        effectiveRisk:verified?claimedRisk.severity:'unknown',
+        effectiveStatus:verified&&claimedRisk.temporalState==='fresh'?o.status:'unknown',
+        effectiveRisk:verified&&claimedRisk.temporalState==='fresh'?claimedRisk.severity:'unknown',
         claimedRisk:verified?null:claimedRisk.severity,
-        freshness:claimedRisk.freshness,
+        freshness:claimedRisk.freshness,temporalState:claimedRisk.temporalState,
         reasons:verified?claimedRisk.reasons:['Unverified import — reported metadata is not evidence of effective access'],
       };
     });
     const pendingObservations=(p.pendingReport?.observations??[]).map(o=>{
       const claimed=assess(o,now);
       return {...o,provenance:p.ingestion,effectiveStatus:'unknown',
-        effectiveRisk:'unknown',claimedRisk:claimed.severity,freshness:claimed.freshness,
+        effectiveRisk:'unknown',claimedRisk:claimed.severity,freshness:claimed.freshness,temporalState:claimed.temporalState,
         reasons:['Incomplete report — not committed or evidence of effective access']};
     });
     return {...structuredClone(p),verified,observations,pendingObservations};
   });
-  const verified=partitions.filter(p=>p.verified).flatMap(p=>p.baseline?.observations??[]);
-  return {partitions,verifiedPotentialCombinations:detectCombinations(verified)};
+  const verified=partitions.filter(p=>p.verified).flatMap(p=>(p.baseline?.observations??[]).map(o=>({...o,coverageId:p.coverageId})));
+  return {partitions,verifiedPotentialCombinations:detectCombinations(verified,now)};
 }

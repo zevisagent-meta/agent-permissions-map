@@ -18,11 +18,13 @@ class Node {
   click(){this.listeners.click?.();}
   set innerHTML(_v){throw Error('unsafe innerHTML used');}
 }
-function app(){
+function app(start=t1){
+ let time=Date.parse(start),tick;
+ class TestDate extends Date {constructor(...args){super(...(args.length?args:[time]));}static now(){return time;}}
  const nodes=new Map(['meta','alerts','grid','pending','changes','paste','importBtn','file','error'].map(id=>[id,new Node(id)]));
  const document={createElement:tag=>new Node(tag),getElementById:id=>{if(!nodes.has(id))throw Error('Unexpected DOM id '+id);return nodes.get(id)}};
- vm.runInNewContext(script,{...core,...ledger,document},{timeout:1000});
- return {text:id=>nodes.get(id).textContent,card:agent=>nodes.get('grid').children.find(n=>n.children[0]?.textContent==='🤖 '+agent)?.textContent||'',import(value){nodes.get('paste').value=typeof value==='string'?value:JSON.stringify(value);nodes.get('importBtn').click();}};
+ vm.runInNewContext(script,{...core,...ledger,document,Date:TestDate,setInterval(fn,ms){assert.equal(ms,60_000);tick=fn;}},{timeout:1000});
+ return {advance(iso){time=Date.parse(iso);tick();},text:id=>nodes.get(id).textContent,card:agent=>nodes.get('grid').children.find(n=>n.children[0]?.textContent==='🤖 '+agent)?.textContent||'',import(value){nodes.get('paste').value=typeof value==='string'?value:JSON.stringify(value);nodes.get('importBtn').click();}};
 }
 const t0='2026-12-23T00:00:00.000Z',t1='2026-12-24T12:00:00.000Z',t2='2026-12-25T12:00:00.000Z',t3='2026-12-26T12:00:00.000Z';
 const row=(overrides={})=>({agentId:'agent-alpha',provider:'gmail',resourceType:'mailbox',resourceId:'main-mail',capability:'read',scope:'selected',sensitivity:'sensitive',destination:'internal',evidenceKind:'provider',observedAt:t1,expiresAt:null,status:'granted',sourceId:'demo-source',...overrides});
@@ -84,4 +86,23 @@ test('O: demo fixture and manual import stay clearly separate',()=>{
  assert.match(a.card('agent-manual'),/status: UNKNOWN/);
  assert.match(a.card('agent-manual'),/manual import/);
  assert.match(a.text('alerts'),/Demo fixture:.*Sensitive read \+ external send/s);
+});
+
+
+test('P: viewer time ages imported observations without importing again',()=>{
+ const a=app(t1);
+ a.import(snap([row({agentId:'agent-a',resourceId:'record-a',sourceId:'source-a'})],{sourceId:'source-a',coverageId:'coverage-a'}));
+ assert.match(a.card('agent-a'),/ · fresh · source: source-a/);
+ const meta=a.text('meta');
+ a.advance(t3);
+ assert.match(a.card('agent-a'),/ · stale · source: source-a/);
+ assert.equal(a.text('meta'),meta);
+ assert.match(a.card('agent-beta'),/demo fixture · fresh/);
+});
+test('Q: unrelated reported attempt cannot set the viewer clock',()=>{
+ const a=app(t1);
+ a.import(snap([row({agentId:'agent-a',resourceId:'record-a',sourceId:'source-a'})],{sourceId:'source-a',coverageId:'coverage-a'}));
+ a.import(snap([],{sourceId:'source-b',coverageId:'coverage-b',state:'error',collectedAt:t3}));
+ assert.match(a.card('agent-a'),/ · fresh · source: source-a/);
+ assert.match(a.text('meta'),/source-b[^\n]*Coverage: error/);
 });

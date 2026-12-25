@@ -52,28 +52,51 @@ export function keyOf(o) {
 }
 const relevant=['scope','sensitivity','destination','status','expiresAt'];
 const levels={read:1,write:2,send:2,delete:3,admin:3,unknown:0};
-export function assess(o, now = new Date().toISOString(), staleMs=24*3600*1000) {
+export function temporalState(o, now, staleMs=24*3600*1000) {
   const n=time(now,'now');
   if (!Number.isFinite(staleMs)||staleMs<0)fail('staleMs');
   const last=time(o.observedAt,'observedAt');
-  const stale=n-last>staleMs || (o.expiresAt!==null && n>=time(o.expiresAt,'expiresAt'));
-  if(o.status!=='granted'||o.capability==='unknown') return {severity:'unknown',confidence:o.evidenceKind,freshness:stale?'stale':'fresh',reasons:['effective access not established']};
+  if(last>n)return 'future';
+  if(o.expiresAt!==null && n>=time(o.expiresAt,'expiresAt'))return 'expired';
+  return n-last>staleMs?'stale':'fresh';
+}
+export function assess(o, now = new Date().toISOString(), staleMs=24*3600*1000) {
+  const temporal=temporalState(o,now,staleMs);
+  const stale=temporal!=='fresh';
+  if(temporal==='expired'||temporal==='future')return {
+    severity:'unknown',confidence:o.evidenceKind,freshness:'stale',temporalState:temporal,
+    reasons:[temporal==='expired'?'reported expiry reached — current access unknown; not proof of revocation':'reported observation is in the future — current access unknown']
+  };
+  if(o.status!=='granted'||o.capability==='unknown') return {severity:'unknown',confidence:o.evidenceKind,freshness:stale?'stale':'fresh',temporalState:temporal,reasons:['effective access not established']};
   let score=levels[o.capability];const reasons=[o.capability+' capability'];
   if(o.scope==='all'){score++;reasons.push('all resources');}
   if(o.sensitivity==='sensitive'){score++;reasons.push('sensitive data');}
   if(o.capability==='send'&&o.destination==='external'){score++;reasons.push('external destination');}
-  return {severity:['unknown','low','medium','high','critical'][Math.min(4,score)],confidence:o.evidenceKind,freshness:stale?'stale':'fresh',reasons};
+  if(stale)reasons.push('last known evidence — needs recheck');
+  return {severity:['unknown','low','medium','high','critical'][Math.min(4,score)],confidence:o.evidenceKind,freshness:stale?'stale':'fresh',temporalState:temporal,reasons};
 }
-export function detectCombinations(observations) {
+export function detectCombinations(observations, now = new Date().toISOString()) {
   const byAgent=new Map();
-  for(const o of observations) if(o.status==='granted'){
+  for(const o of observations) if(o.status==='granted' && !['expired','future'].includes(temporalState(o,now))){
     const list=byAgent.get(o.agentId)||[];list.push(o);byAgent.set(o.agentId,list);
   }
   const alerts=[];
   for(const [agentId, grants] of byAgent){
     const reads=grants.filter(o=>o.capability==='read'&&o.sensitivity==='sensitive');
     const sends=grants.filter(o=>o.capability==='send'&&o.destination==='external');
-    if(reads.length&&sends.length)alerts.push({agentId,severity:'critical',reason:'Sensitive read + external send',evidence:'potential combination; effective access must be verified',keys:[...reads,...sends].map(keyOf)});
+    if(reads.length&&sends.length){
+      const contributors=[...reads,...sends].map(o=>({
+        key:keyOf(o),sourceId:o.sourceId,coverageId:o.coverageId??null,
+        observedAt:o.observedAt,expiresAt:o.expiresAt,ageMs:time(now,'now')-time(o.observedAt,'observedAt'),
+        freshness:temporalState(o,now),
+      }));
+      // An expired/future observation is not a present prerequisite. Unexpired
+      // stale evidence is still relevant, but cannot establish current overlap.
+      const needsRecheck=!reads.some(o=>temporalState(o,now)==='fresh')||!sends.some(o=>temporalState(o,now)==='fresh');
+      alerts.push({agentId,severity:'critical',reason:'Sensitive read + external send',
+        evidence:needsRecheck?'last-known potential combination — needs recheck; current overlap not established':'potential combination; effective access must be verified',
+        needsRecheck,contributors,keys:contributors.map(o=>o.key)});
+    }
   }
   return alerts;
 }

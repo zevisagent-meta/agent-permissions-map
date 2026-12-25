@@ -64,3 +64,10 @@ test('demo module import resolves relative to the actual deployed page',()=>{
  assert.equal(source,'../core.mjs');
  assert.ok(existsSync(new URL(source,pageURL)));
 });
+
+test('fictional failure qualifies stale potential combination using its simulated clock',()=>{
+ const a=app();assert.match(a.text('alerts'),/potential combination; effective access must be verified/);
+ a.click('widen');a.click('fail');
+ assert.match(a.text('alerts'),/needs recheck; current overlap not established/);
+ a.click('reset');assert.doesNotMatch(a.text('alerts'),/needs recheck/);
+});

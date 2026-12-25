@@ -9,3 +9,10 @@
 - Keep evidence-first model: provider-verified vs local vs self-report vs manual, UNKNOWN never hidden.
 - Installation settings != effective access through a user (Instinct model merged, 15/15).
 - Next: real GitHub App metadata adapter shape, encrypted local history, graph view, browser/touch QA.
+
+## Encrypted local history (2026-12-25)
+AES-256-GCM + PBKDF2-HMAC-SHA256 600k iterations (OWASP), 16-byte salt,
+fresh 96-bit IV per seal, non-extractable key, AAD-bound header, metadata
+only (secret-like keys/values rejected). WebCrypto needs secure context.
+Graph view data derives from ledger projection; expired/future/manual/
+pending edges never count as current verified.
